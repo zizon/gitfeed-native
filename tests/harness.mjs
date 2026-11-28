@@ -38,6 +38,28 @@ export function domModules() {
 }
 
 /**
+ * The Cordis runtime and its timer plugin for the timer suite: the published
+ * packages this repository pins first (so CI runs it), then a DSH checkout's
+ * vendor copies for a machine building against the sources.
+ * @returns the two module entry files, or null when neither is available.
+ */
+export function timerRuntime() {
+  const require = createRequire(path.join(repoRoot, 'package.json'))
+  try {
+    return {
+      cordis: require.resolve('@deepseek-ai/cordis'),
+      timer: require.resolve('@deepseek-ai/cordis-plugin-timer'),
+    }
+  } catch {
+    const checkout = process.env.DSH_CHECKOUT || path.join(os.homedir(), 'deepseek-harness')
+    const cordis = path.join(checkout, 'vendor', 'cordis', 'lib', 'index.js')
+    const timer = path.join(checkout, 'vendor', 'timer', 'lib', 'index.js')
+    if (!existsSync(cordis) || !existsSync(timer)) return null
+    return { cordis: cordis, timer: timer }
+  }
+}
+
+/**
  * The esbuild binary the client suites compile a module with: this package's
  * own toolchain, then the one of the checkout the package is developed against.
  * @returns the path, or undefined when neither is installed.

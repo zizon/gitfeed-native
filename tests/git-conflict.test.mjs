@@ -45,9 +45,17 @@ git(seed, ['add', '-A'])
 git(seed, ['commit', '-qm', 'seed'])
 git(seed, ['remote', 'add', 'origin', '../remote.git'])
 git(seed, ['push', '-q', '-u', 'origin', 'main'])
+// A bare repository keeps its own HEAD: point it at the branch that exists, or
+// a clone lands on the default `master` and has no upstream to pull.
+const remote = path.join(base, 'remote.git')
+git(remote, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
 
 const second = path.join(base, 'second')
 git(base, ['clone', '-q', 'remote.git', 'second'])
+// The service's own commit runs without the test's environment, so the clone
+// carries the identity a real checkout would have configured.
+git(second, ['config', 'user.email', 'test@example.com'])
+git(second, ['config', 'user.name', 'Gitfeed Test'])
 makeTree(second)
 
 // The other machine adds a feed and pushes it.

@@ -1,35 +1,25 @@
-// The timer runtime, checked against the real Harness: every job's wake-up is
+// The timer runtime, checked against the real Cordis: every job's wake-up is
 // a ctx.timer timeout on the plugin's fiber, so disposal and reload cancel
 // whatever is pending and nothing beats on a fixed clock.
 //
-// Needs a DeepSeek Harness checkout (for vendor/cordis and vendor/timer).
-// Point DSH_CHECKOUT at it; otherwise a sibling deepseek-harness is tried.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+// The published Cordis runtime and timer plugin are devDependencies, so this
+// runs in CI; a DSH checkout's vendor copies are the fallback.
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { repoRoot, finish, ok, skip } from './harness.mjs'
+import { finish, ok, skip, timerRuntime } from './harness.mjs'
 
-function findCheckout() {
-  const candidates = [
-    process.env.DSH_CHECKOUT,
-    path.join(repoRoot, '..', 'deepseek-harness'),
-    path.join(path.dirname(repoRoot), 'deepseek-harness'),
-  ].filter(Boolean)
-  return candidates.find((dir) => existsSync(path.join(dir, 'vendor/cordis/lib/index.js'))
-    && existsSync(path.join(dir, 'vendor/timer/lib/index.js')))
-}
-
-const checkout = findCheckout()
-if (!checkout) {
-  skip('the timer runtime suite', 'no DSH checkout (set DSH_CHECKOUT)')
+const runtime = timerRuntime()
+if (!runtime) {
+  skip('the timer runtime suite', 'no Cordis runtime installed')
   finish()
   process.exit(0)
 }
 
-const load = async (rel) => import(pathToFileURL(path.join(checkout, rel)).href)
-const { Context, Service } = await load('vendor/cordis/lib/index.js')
-const { default: Timer } = await load('vendor/timer/lib/index.js')
+const load = async (file) => import(pathToFileURL(file).href)
+const { Context, Service } = await load(runtime.cordis)
+const { default: Timer } = await load(runtime.timer)
 
 const pendingTimeouts = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 100) })
