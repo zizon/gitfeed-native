@@ -21,6 +21,33 @@ export async function readJson<T>(file: string, fallback: T): Promise<T> {
   }
 }
 
+/**
+ * Read a committed JSON file, with only "missing" answered by the fallback.
+ *
+ * `readJson` is deliberately forgiving for machine-local caches. The files the
+ * reader commits are not: a `feeds.json` with a syntax error used to read as
+ * "no subscriptions", and the next subscribe wrote that empty list back,
+ * losing every entry. A parse failure is therefore a reportable error, not a
+ * default.
+ * @param file - absolute path.
+ * @param fallback - the value for a file that does not exist.
+ * @returns the parsed value.
+ */
+export async function readJsonStrict<T>(file: string, fallback: T): Promise<T> {
+  let text: string
+  try {
+    text = await readFile(file, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return fallback
+    throw err
+  }
+  try {
+    return JSON.parse(text) as T
+  } catch (err) {
+    throw new Error(`${path.basename(file)} is not valid JSON: ${(err as Error).message}`)
+  }
+}
+
 /** One writer at a time, per file, for the life of the process. */
 const queues = new Map<string, Promise<void>>()
 

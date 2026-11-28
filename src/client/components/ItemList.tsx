@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../react.js'
 import type { RefObject } from '../react.js'
 import { AT_TOP, GROUP_H, ROW_H, ROW_H_PLAIN } from '../constants.js'
-import { entriesOf, exhaustedGroups, sourceOrder } from '../derive.js'
+import { countInViewOf, entriesOf, exhaustedGroups, markCountsOf, sourceOrder } from '../derive.js'
 import type { Entry, SourceOrder } from '../derive.js'
 import { groupFloorOf, offsetIndex, scrollAfterRebuild, scrollReads, settledAbove, windowOf } from '../window.js'
 import type { ClientState, Controller, Filter, ItemListProps, MarkCounts, MarkScope } from '../types.js'
@@ -92,6 +92,12 @@ interface ViewportRefs {
   seen: { current: Map<string, number> }
 }
 
+/** A pending scroll frame, cancelled on unmount. */
+function cancelFrame(refs: ViewportRefs): void {
+  if (refs.raf.current) cancelAnimationFrame(refs.raf.current)
+  refs.raf.current = 0
+}
+
 /** The render values one scroll pass works with. */
 interface ListView {
   entries: Entry[]
@@ -111,7 +117,7 @@ interface ListView {
 }
 
 /** The rail's order over sources: the one the load settled, not the read set. */
-function sourceOrderOf(state: ClientState, t: Translate): SourceOrder {
+function sourceOrderOf(state: Pick<ClientState, 'feeds' | 'ranks' | 'interestOrder'>, t: Translate): SourceOrder {
   const interestOrder = state.interestOrder === null ? true : state.interestOrder
   const scores = interestOrder ? state.ranks : null
   return sourceOrder(state.feeds, scores, t('feed.uncategorized'))
@@ -337,12 +343,12 @@ function releaseFinished(entries: Entry[], finishedSet: Set<string>, controller:
  * under the edge. A source always wins over grouping, so a folder that reaches
  * past the current source can never be marked from inside it.
  */
-function scopeOf(count: number, state: ClientState, counts: MarkCounts, t: Translate): MarkScope | null {
+function scopeOf(count: number, query: string, feedId: string | null, counts: MarkCounts, t: Translate): MarkScope | null {
   if (!count) return null
   // A single source is marked from that source's own row (here or in the feed
   // list), so the bar only speaks for a wider view.
-  if (state.query.trim()) return { kind: 'results', label: t('action.markResults'), n: counts.results }
-  if (state.feedId) return null
+  if (query.trim()) return { kind: 'results', label: t('action.markResults'), n: counts.results }
+  if (feedId) return null
   return { kind: 'all', label: t('action.markAll'), n: counts.all }
 }
 
@@ -372,22 +378,23 @@ function useStickySections(input: {
   filter: Filter
   controller: Controller
 }): Set<string> {
+  const { entries, itemIndex, groupFloor, current, read, filter, controller } = input
   // The section the open article is in keeps its rows, even once nothing in it
   // is unread: the reader is looking at that row, and fading it out under the
   // click is the one movement opening an article should not cause.
   const holdKey = useMemo(function () {
-    return holdKeyOf(input.entries, input.itemIndex, input.groupFloor, input.current)
-  }, [input.current, input.itemIndex, input.groupFloor, input.entries])
+    return holdKeyOf(entries, itemIndex, groupFloor, current)
+  }, [current, itemIndex, groupFloor, entries])
   const finished = useMemo(function () {
-    return exhaustedGroups(input.entries, input.read, input.filter, holdKey)
-  }, [input.entries, input.read, input.filter, holdKey])
+    return exhaustedGroups(entries, read, filter, holdKey)
+  }, [entries, read, filter, holdKey])
   const finishedKey = finished.join('\u0000')
-  const finishedSet = new Set(finished)
+  const finishedSet = useMemo(function () { return new Set(finished) }, [finished])
   useEffect(function () {
     if (!finishedKey) return
-    const timer = setTimeout(function () { releaseFinished(input.entries, finishedSet, input.controller) }, FADE_MS)
+    const timer = setTimeout(function () { releaseFinished(entries, finishedSet, controller) }, FADE_MS)
     return function () { clearTimeout(timer) }
-  }, [finishedKey, input.controller])
+  }, [finishedSet, entries, finishedKey, controller])
   return finishedSet
 }
 
@@ -418,10 +425,16 @@ function useListRows(state: ClientState, controller: Controller, t: Translate, l
   scopeKey: string
 } {
   const counts = useMemo(function () {
-    return controller.markCounts()
-  }, [state.items, state.read, state.version, state.listEpoch, state.feedId, state.query, state.filter, controller])
+    return markCountsOf({
+      items: state.items,
+      read: state.read,
+      feeds: state.feedMap,
+      feedId: state.feedId,
+      uncategorized: t('feed.uncategorized'),
+    }, list)
+  }, [state.items, state.read, state.feedMap, state.feedId, list, t])
   const order = useMemo(function () {
-    return sourceOrderOf(state, t)
+    return sourceOrderOf({ feeds: state.feeds, ranks: state.ranks, interestOrder: state.interestOrder }, t)
   }, [state.feeds, state.ranks, state.interestOrder, t])
   const entries = useMemo<Entry[]>(function () {
     return entriesFor(list, groupBy, rowH, order, controller)
@@ -458,6 +471,7 @@ function useListViewport(input: {
   band: ReturnType<typeof windowOf>
   onScroll: (event: { currentTarget: HTMLDivElement }) => void
 } {
+  const { entries, offsets, groupFloor, groupBy, itemIndex, markOnScroll, read, filter, controller, current, listLen, scopeKey } = input
   const viewportRef = useRef<HTMLDivElement>(null)
   const [top, setTop] = useState(0)
   const [viewportH, setViewportH] = useState(0)
@@ -467,37 +481,41 @@ function useListViewport(input: {
   const raf = useRef(0)
   const lastSelected = useRef<string | null>(null)
   const seen = useRef<Map<string, number>>(new Map())
-  const refs: ViewportRefs = {
-    viewportRef: viewportRef, topRef: topRef, drawn: drawn, leftTop: leftTop,
-    raf: raf, lastSelected: lastSelected, seen: seen,
-  }
+  // One bag for the life of the mount: every member is a stable ref, and a new
+  // bag per render tore down the rAF cleanup and the ResizeObserver each time.
+  const refs: ViewportRefs = useMemo(function () {
+    return {
+      viewportRef: viewportRef, topRef: topRef, drawn: drawn, leftTop: leftTop,
+      raf: raf, lastSelected: lastSelected, seen: seen,
+    }
+  }, [])
   const height = viewportH || 600
   const band = useMemo(function () {
     return windowOf({
-      entries: input.entries, offsets: input.offsets, groupFloor: input.groupFloor,
-      top: top, height: height, groupBy: input.groupBy,
+      entries: entries, offsets: offsets, groupFloor: groupFloor,
+      top: top, height: height, groupBy: groupBy,
     })
-  }, [input.entries, input.offsets, input.groupFloor, top, height, input.groupBy])
-  const view: ListView = {
-    entries: input.entries, offsets: input.offsets, groupFloor: input.groupFloor, groupBy: input.groupBy,
-    itemIndex: input.itemIndex, markOnScroll: input.markOnScroll, read: input.read, filter: input.filter,
-    controller: input.controller, current: input.current, listLen: input.listLen, scopeKey: input.scopeKey,
-    height: height, band: band,
-  }
+  }, [entries, offsets, groupFloor, top, height, groupBy])
+  const view: ListView = useMemo(function () {
+    return {
+      entries: entries, offsets: offsets, groupFloor: groupFloor, groupBy: groupBy,
+      itemIndex: itemIndex, markOnScroll: markOnScroll, read: read, filter: filter,
+      controller: controller, current: current, listLen: listLen, scopeKey: scopeKey,
+      height: height, band: band,
+    }
+  }, [entries, offsets, groupFloor, groupBy, itemIndex, markOnScroll,
+    read, filter, controller, current, listLen, scopeKey, height, band])
 
-  const settle = useCallback(function (at: number, h: number) { settleNow(refs, view, at, h) }, [view])
+  const settle = useCallback(function (at: number, h: number) { settleNow(refs, view, at, h) }, [refs, view])
   useLayoutEffect(function () {
     rebuildNow(refs, view, top, viewportH, { setTop: setTop, setViewportH: setViewportH, settle: settle })
-  }, [view, top, viewportH, settle])
+  }, [refs, view, top, viewportH, settle])
   const onScroll = useCallback(function (event: { currentTarget: HTMLDivElement }) {
     scrollNow(refs, view, top, setTop, settle, event.currentTarget)
-  }, [view, top, settle])
+  }, [refs, view, top, settle])
 
   useEffect(function () {
-    return function () {
-      if (refs.raf.current) cancelAnimationFrame(refs.raf.current)
-      refs.raf.current = 0
-    }
+    return function () { cancelFrame(refs) }
   }, [refs])
 
   useEffect(function () { return watchViewport(refs.viewportRef, setViewportH) }, [refs])
@@ -538,11 +556,19 @@ export function ItemList({ state, controller, t, wide }: ItemListProps) {
   const { slice, lead, trail, pinned } = bandParts(entries, offsets, band, total)
   const count = list.length
   const remaining = useMemo(function () {
-    return controller.countInView()
-  }, [state.items, state.read, state.starred, state.filter, state.query, state.feedId, state.listEpoch, controller])
+    return countInViewOf({
+      items: state.items,
+      read: state.read,
+      starred: state.starred,
+      filter: state.filter,
+      query: state.query,
+      searchIds: state.searchIds,
+      feedId: state.feedId,
+    })
+  }, [state.items, state.read, state.starred, state.filter, state.query, state.searchIds, state.feedId])
   const paneClass = `gf-listpane${wide ? ' wide' : ''}${showDigest ? '' : ' rows-plain'}`
   const scope = useMemo(function () {
-    return scopeOf(count, state, counts, t)
+    return scopeOf(count, state.query, state.feedId, counts, t)
   }, [count, state.query, state.feedId, counts, t])
 
   const listRows = listRowsOf({

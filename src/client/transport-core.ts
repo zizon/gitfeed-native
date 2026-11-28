@@ -30,7 +30,7 @@ export interface ApiResponse {
   }
 }
 
-/** Failed stream attempts before the HTTP path takes over for a while. */
+/** Failed stream attempts before the reader gives the stream up for a while. */
 export const STREAM_ATTEMPTS = 3
 /** How long a given-up stream waits before trying the Host again. */
 export const STREAM_RETRY_MS = 60000
@@ -121,11 +121,6 @@ export interface Transport {
   releaseHeld: () => boolean
 }
 
-/**
- * Open the transport over one published state.
- * @param ports - reads, writes, and the two copy helpers the transport borrows.
- * @returns the request and timer surface the controller drives.
- */
 /** What the transport keeps between calls: queues, timers, and the stream. */
 export interface TransportRecord {
   ports: TransportPorts

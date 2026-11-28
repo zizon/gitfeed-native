@@ -158,7 +158,7 @@ function markDelta(previous: ReadonlySet<string>, next: readonly string[]): Mark
   return added.length || removed.length ? { add: added, remove: removed } : null
 }
 
-function itemDelta(previous: Held, next: LiveSnapshot, nextById: Map<string, Item>): ItemDelta | null {
+function itemDelta(previous: Held, nextById: Map<string, Item>): ItemDelta | null {
   const added: Item[] = []
   const updated: Item[] = []
   const removed: string[] = []
@@ -323,7 +323,7 @@ function apply(state: LiveRecord, next: LiveSnapshot): StreamDelta | null {
   const nextById = new Map<string, Item>()
   for (const item of next.items) nextById.set(item.id, item)
   const signatures = signaturesOf(next)
-  const items = previous.itemsVersion === next.itemsVersion ? null : itemDelta(previous, next, nextById)
+  const items = previous.itemsVersion === next.itemsVersion ? null : itemDelta(previous, nextById)
   const read = markDelta(previous.read, next.read)
   const starred = markDelta(previous.starred, next.starred)
   const feeds = signatures.feeds === previous.signatures.feeds ? undefined : next.feeds

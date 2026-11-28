@@ -357,13 +357,6 @@ function FeedRow({
         onNewFolder={onNewFolder}
         onRemove={onRemove}
       />
-      <IconButton
-        icon={<IconCloseOutlineRegular size={14} />}
-        label={`${t('action.remove')}: ${feed.title}`}
-        small
-        className="gf-rail-x"
-        onClick={function () { onCreating(null); onRemove(feed.id) }}
-      />
     </div>
   )
 }

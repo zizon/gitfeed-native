@@ -3,7 +3,7 @@
 // The implementation lives in the built Host tree so the CLI, cron, and the
 // plugin share one fetcher.
 
-import { main } from "../lib/cli.js";
+import { main } from '../lib/cli.js'
 
-const code = await main(process.argv.slice(2));
-process.exitCode = code;
+const code = await main(process.argv.slice(2))
+process.exitCode = code

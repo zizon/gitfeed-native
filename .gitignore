@@ -9,3 +9,8 @@ node_modules/
 # throwaway experiment needs. Nothing here is required to release.
 .env
 .env.*
+
+# a local npm pack tarball
+*.tgz
+# the release workflow's pack manifest
+pack.json

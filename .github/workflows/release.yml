@@ -58,15 +58,31 @@ jobs:
             exit 1
           fi
 
-      - name: gates
+      - name: lint
+        run: pnpm lint
+
+      - name: test
         run: pnpm test
 
-      # `prepare` builds lib/ before packing, and pack also proves the file list
-      # the registry would receive.
+      # Build before packing, then assert the file list the registry would
+      # receive: a tag must not publish a package whose CLI or client bundle
+      # fell out of `files`, and lint is part of what a tag must have passed.
       - name: pack
         run: |
-          npm pack --dry-run
-          npm pack
+          node build.mjs
+          npm pack --dry-run --json --ignore-scripts > pack.json
+          node -e "
+          const files = require('./pack.json')[0].files.map((file) => file.path)
+          const want = ['lib/index.js', 'lib/client.js', 'lib/cli.js', 'bin/gitfeed.mjs', 'cordis.patch.yml', 'lib/skill/custom-feeds.md']
+          const missing = want.filter((file) => !files.includes(file))
+          const unexpected = files.filter((file) => /^(src|tests)\//.test(file))
+          if (missing.length || unexpected.length) {
+            console.error('pack: missing', missing, 'unexpected', unexpected)
+            process.exit(1)
+          }
+          console.log('pack: ' + files.length + ' files, the CLI and client bundle are present')
+          "
+          npm pack --ignore-scripts
       - uses: actions/upload-artifact@v7
         with:
           name: tarball

@@ -119,9 +119,11 @@ function resizeHandler(controller: Controller, start: number, total: number): (e
     function up() {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 }
 
@@ -180,6 +182,11 @@ function RailBody({ state, controller, t, wide, listW, total }: {
 /** The whole snapshot: the rail's bar, list, and article all read it. */
 const wholeState = function (state: ClientState) { return state }
 
+/** The rail without a tab host: the slot contract's shape, no state. */
+function useNoTabInfo(): { tab?: { visible?: boolean } } | null {
+  return null
+}
+
 export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRailProps) {
   const state = useReader(wholeState)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -188,7 +195,9 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
   const [menuOpen, setMenuOpen] = useState(false)
   const width = useElementWidth(rootRef)
   const wide = width >= 680
-  const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : null
+  // Always one hook call: the host that provides the tab hook is optional, but
+  // the call cannot be. A fallback hook keeps the order fixed either way.
+  const tabInfo = (typeof useTabInfo === 'function' ? useTabInfo : useNoTabInfo)()
   const visible = !tabInfo || !tabInfo.tab || tabInfo.tab.visible
   useMount(controller)
   useKeyboard(controller, searchRef, rootRef, visible)

@@ -67,7 +67,7 @@ export function apply(ctx: PluginContext, config?: GitfeedConfig) {
   const limits = limitsOf(settings)
   const service = createGitfeed(Object.assign({ root: root, timers: timersFor(ctx), logger: ctx.logger }, limits))
 
-  registerApi(ctx, service)
+  registerApi(ctx, service, admitStreamFor(ctx))
   registerStream(ctx, service)
   // The scheduler armed its jobs when they were registered, on this plugin's
   // fiber; disposing the fiber cancels those timers. This effect only makes an
@@ -150,12 +150,15 @@ function timersFor(ctx: PluginContext): JobTimers {
 }
 
 /** The JSON API under `/gitfeed/api`. */
-function registerApi(ctx: PluginContext, service: GitfeedService): void {
+function registerApi(
+  ctx: PluginContext, service: GitfeedService,
+  admit: (req: import('node:http').IncomingMessage) => 401 | 403 | undefined,
+): void {
   ctx.effect(
     () => ctx.webServer.register({
       kind: 'prefix',
       path: '/gitfeed/api',
-      handler: createHandler(service),
+      handler: createHandler(service, admit),
     }),
     'gitfeed: web API',
   )

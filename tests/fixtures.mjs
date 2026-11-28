@@ -21,7 +21,10 @@ export function shardOf(isoDate) {
 export function makeDataRoot(options = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'gitfeed-test-'))
   mkdirSync(path.join(root, 'data', 'items'), { recursive: true })
-  writeFileSync(path.join(root, 'config.json'), JSON.stringify({}, null, 2) + '\n')
+  // Fixture dates are fixed so the assertions are; retention would eventually
+  // expire them as the wall clock moves. These suites are not about pruning,
+  // so their roots keep everything and stay independent of the calendar.
+  writeFileSync(path.join(root, 'config.json'), JSON.stringify({ fetch: { keepMonths: 0 } }, null, 2) + '\n')
   writeFileSync(path.join(root, 'feeds.json'), JSON.stringify({ feeds: options.feeds || [] }, null, 2) + '\n')
   writeFileSync(path.join(root, 'data', 'read.ndjson'), ndjson(options.read || []))
   writeFileSync(path.join(root, 'data', 'starred.ndjson'), ndjson(options.starred || []))

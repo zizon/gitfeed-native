@@ -40,6 +40,7 @@ export function createGitfeed(options: GitfeedOptions) {
       ? Math.max(1, Number(options.syncMaxMinutes))
       : 60,
     timers: options.timers,
+    clock: options.now ?? (function () { return Date.now() }),
     itemsCache: { version: null, items: null },
     shardRows: new Map<string, { stamp: string; rows: Item[] }>(),
     gitCache: { at: 0, value: null },
@@ -99,6 +100,7 @@ function bootstrap(rec: ServiceRecord): void {
     logger: rec.logger,
     idleMinutes: rec.idleMinutes,
     timers: rec.timers,
+    now: rec.clock,
     // A run wrote something: drop the caches keyed on those files and let the
     // stream read once and announce what the run actually changed. A refresh
     // run only writes the ignored local cache, so it does not invalidate what

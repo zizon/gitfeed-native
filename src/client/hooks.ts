@@ -1,5 +1,6 @@
 /** React hooks and the one-keyboard-owner arbitration for multiple surfaces. */
 
+import { isBehindModal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useLayoutEffect, useRef, useState } from './react.js'
 import type { RefObject } from './react.js'
 import type { Controller } from './types.js'
@@ -47,7 +48,11 @@ export function useOutsideClose(
       if (ref.current && !ref.current.contains(event.target as Node)) onClose()
     }
     const onKey = function (event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
+      if (event.key !== 'Escape') return
+      // The same Escape must not also close the article or clear the scope in
+      // the surface's own window handler.
+      event.preventDefault()
+      onClose()
     }
     document.addEventListener('pointerdown', onPointer, true)
     document.addEventListener('keydown', onKey)
@@ -96,6 +101,9 @@ export function useKeyboard(
     function onKey(event: KeyboardEvent) {
       if (enabled === false) return
       if (keyboardOwner.id !== idRef.current) return
+      // A dialog owns the keyboard while it is open: the list behind it must
+      // not mark, star, or move under the reader's hands.
+      if (isBehindModal(rootRef.current)) return
       const target = event.target as HTMLElement | null
       const tag = target && target.tagName ? target.tagName.toLowerCase() : ''
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(target && target.isContentEditable)
@@ -150,5 +158,5 @@ export function useKeyboard(
     }
     window.addEventListener('keydown', onKey)
     return function () { window.removeEventListener('keydown', onKey) }
-  }, [controller, searchRef, enabled])
+  }, [controller, searchRef, rootRef, enabled])
 }

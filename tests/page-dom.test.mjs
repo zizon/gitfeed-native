@@ -9,13 +9,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { esbuildBin, finish, ok, repoRoot, skip } from './harness.mjs'
+import { domModules, esbuildBin, finish, ok, repoRoot, skip } from './harness.mjs'
 
 const esbuild = esbuildBin()
-const checkout = process.env.DSH_CHECKOUT || path.join(os.homedir(), 'deepseek-harness')
-const reactDir = path.join(checkout, 'node_modules', '.pnpm', 'react@18.3.1', 'node_modules', 'react')
-const domDir = path.join(checkout, 'node_modules', '.pnpm', 'react-dom@18.3.1_react@18.3.1', 'node_modules', 'react-dom')
-const jsdomEntry = path.join(checkout, 'node_modules', 'jsdom', 'lib', 'api.js')
+const dom = domModules()
 
 /** The shared atoms the page and its panes import, as renderable stand-ins. */
 function primitivesStub() {
@@ -48,8 +45,8 @@ function primitivesStub() {
     'export const MenuItemButton = button',
     'export const Pill = button',
     'export const Input = React.forwardRef((props, ref) => React.createElement(\'input\', {',
-    "  ref: ref, className: props.className, type: props.type, value: props.value,",
-    "  placeholder: props.placeholder, onChange: props.onChange, disabled: props.disabled,",
+    '  ref: ref, className: props.className, type: props.type, value: props.value,',
+    '  placeholder: props.placeholder, onChange: props.onChange, disabled: props.disabled,',
     "  'aria-label': props['aria-label'], autoComplete: props.autoComplete,",
     '}))',
     'export const Switch = (props) => React.createElement(\'input\', {',
@@ -62,11 +59,12 @@ function primitivesStub() {
     'export const MenuSurface = (props) => React.createElement(\'div\', { className: props.className }, props.children)',
     'export const Tooltip = (props) => React.createElement(React.Fragment, null, props.children)',
     'export const Toast = () => null',
-    "export const Modal = (props) => props.open",
+    'export const Modal = (props) => props.open',
     "  ? React.createElement('div', { className: props.className, role: 'dialog' }, props.children, props.footer)",
-    "  : null",
+    '  : null',
     "export function fileSizeText(bytes) { return bytes + 'B' }",
     'export function focusWithoutRing(element) { if (element && element.focus) element.focus() }',
+    'export function isBehindModal() { return false }',
     ...Object.entries(glyphs).map(([name, key]) => (
       `export const ${name} = () => React.createElement('svg', { 'data-glyph': ${JSON.stringify(key)} })`
     )),
@@ -74,9 +72,10 @@ function primitivesStub() {
   ].join('\n')
 }
 
-if (esbuild === undefined || !existsSync(reactDir) || !existsSync(domDir) || !existsSync(jsdomEntry)) {
+if (esbuild === undefined || dom === null) {
   skip('the page hides its source list', 'no react-dom and jsdom to render the page with')
 } else {
+  const { reactDir, domDir, jsdomEntry } = dom
   const out = mkdtempSync(path.join(os.tmpdir(), 'gitfeed-page-dom-'))
   const stub = path.join(out, 'primitives.mjs')
   const bundle = path.join(out, 'page.mjs')

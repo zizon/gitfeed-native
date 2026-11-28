@@ -10,13 +10,16 @@
 // not two questions, so they live here.
 
 /** What every request this package makes says it is. */
-export const USER_AGENT = 'gitfeed/2.0 (+https://github.com; personal RSS reader)'
+export const USER_AGENT = 'gitfeed/3 (+https://github.com/zizon/gitfeed-native)'
 
 /** The accept a request for a known feed sends. */
 export const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5'
 
 /** The accept a request that may land on a site page sends. */
 export const PAGE_ACCEPT = 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/html;q=0.8, */*;q=0.5'
+
+/** The largest document a feed or a discovery page may make the Host buffer. */
+const MAX_DOCUMENT_BYTES = 12 * 1024 * 1024
 
 /** One response, body read, with the URL redirects landed on. */
 interface DocumentResponse {
@@ -46,9 +49,45 @@ export async function readDocument(url: string, options: {
     status: res.status,
     headers: res.headers,
     // A 304 carries no body; reading it is still correct, and keeps one shape.
-    body: await res.text(),
+    body: await readCapped(res, MAX_DOCUMENT_BYTES),
     finalUrl: res.url || url,
   }
+}
+
+/**
+ * Read a response body, refusing one larger than the cap.
+ *
+ * The request side has always been bounded; a feed that starts streaming a
+ * gigabyte used to be buffered whole. The content-length is checked first so a
+ * declared giant is refused before a byte is read, and the stream counter then
+ * covers a body that lies about it (or declares nothing).
+ * @param res - the response to read.
+ * @param cap - the most bytes this reader may hold.
+ * @returns the body as text.
+ */
+async function readCapped(res: Response, cap: number): Promise<string> {
+  const declared = Number(res.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > cap) throw tooLarge(cap)
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let size = 0
+  let text = ''
+  for (;;) {
+    const step = await reader.read()
+    if (step.done) break
+    size += step.value.byteLength
+    if (size > cap) {
+      await reader.cancel()
+      throw tooLarge(cap)
+    }
+    text += decoder.decode(step.value, { stream: true })
+  }
+  return text + decoder.decode()
+}
+
+function tooLarge(cap: number): Error {
+  return new Error(`response body is larger than ${Math.round(cap / (1024 * 1024))} MB`)
 }
 
 /** What a response body is, as far as a feed reader is concerned. */

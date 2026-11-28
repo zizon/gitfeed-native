@@ -100,9 +100,12 @@ const ROUTES = new Set([
  * @param {object} service Host reader created by `createGitfeed`.
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => Promise<void>} handler.
  */
-export function createHandler(service: GitfeedService) {
+export function createHandler(
+  service: GitfeedService,
+  admit?: (req: IncomingMessage) => 401 | 403 | undefined,
+) {
   return function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    return route(service, req, res)
+    return route(service, req, res, admit)
   }
 }
 
@@ -111,10 +114,17 @@ export function createHandler(service: GitfeedService) {
  * step below, so the dispatch reads as the API's shape rather than a body of
  * inline branches.
  */
-async function route(service: GitfeedService, req: IncomingMessage, res: ServerResponse): Promise<void> {
+async function route(
+  service: GitfeedService, req: IncomingMessage, res: ServerResponse,
+  admit?: (req: IncomingMessage) => 401 | 403 | undefined,
+): Promise<void> {
   try {
-    if (!sameOrigin(req)) {
-      refuse(res, 403, 'cross-origin request refused')
+    // The stream and the writes answer to the same admission: Connection's
+    // browser check when the Harness still offers one, and the origin fence
+    // otherwise.
+    const rejection = admit ? admit(req) : (sameOrigin(req) ? undefined : 403)
+    if (rejection !== undefined) {
+      refuse(res, rejection, rejection === 401 ? 'unauthorized' : 'cross-origin request refused')
       return
     }
     const url = new URL(req.url || '/', 'http://gitfeed.local')

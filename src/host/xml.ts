@@ -178,28 +178,57 @@ export function parseFeed(xml: string): ParsedFeed {
     items: [],
   }
 
-  const blocks = /<(item|entry)(\s[^>]*)?>([\s\S]*?)<\/\1\s*>/gi
-  let m
-  while ((m = blocks.exec(xml))) {
-    const block = m[0]
-    const openAttrs = m[2] || ''
-    // Strip bodies that are prose so an inline <link> or <title> in the HTML
-    // cannot be mistaken for the entry's own link.
-    const linkBlock = block.replace(/<(description|summary|content|content:encoded)\b[\s\S]*?<\/\1\s*>/gi, '')
-
-    const guid = tagText(block, ['guid', 'id']) || attr(openAttrs, 'rdf:about') || ''
-    const link = linkOf(linkBlock) || ''
-    if (!guid && !link) continue
-
-    result.items.push({
-      guid: guid,
-      link: link,
-      title: tagText(block, ['title']),
-      date: tagText(block, ['published', 'pubDate', 'updated', 'dc:date', 'date', 'created']),
-      author: tagText(block, ['dc:creator', 'creator', 'author', 'name']),
-      summary: tagRaw(block, ['content:encoded', 'content', 'description', 'summary', 'media:description', 'excerpt']),
-    })
-  }
-
+  scanItems(xml, result)
   return result
+}
+
+/**
+ * Pair each item/entry opener with its closer in one pass over the tags.
+ *
+ * The old pattern pair (`<(item|entry)…>([\s\S]*?)</\1>`) rescanned to the end
+ * of the document for every opener that had no closer, so a broken generator
+ * that emits thousands of unclosed `<item>` tags turned one synchronous parse
+ * into minutes on the event loop. This scan only ever moves forward.
+ * @param xml - the document.
+ * @param result - the feed to append the entries to.
+ */
+function scanItems(xml: string, result: ParsedFeed): void {
+  const tag = /<(\/?)(item|entry)(?=[\s>])/gi
+  let open: { name: string; start: number; attrs: string } | null = null
+  let m: RegExpExecArray | null
+  while ((m = tag.exec(xml))) {
+    const name = m[2].toLowerCase()
+    if (m[1] === '') {
+      if (open !== null) continue
+      const end = xml.indexOf('>', m.index)
+      if (end === -1) break
+      // A self-closing entry has no body to pair; it is not an item.
+      if (xml.charAt(end - 1) === '/') continue
+      open = { name: name, start: m.index, attrs: xml.slice(m.index + m[0].length, end) }
+      continue
+    }
+    if (open === null || open.name !== name) continue
+    const closeEnd = xml.indexOf('>', m.index)
+    if (closeEnd === -1) break
+    pushItem(xml.slice(open.start, closeEnd + 1), open.attrs, result)
+    open = null
+  }
+}
+
+/** One paired block, read the way the old regex read it. */
+function pushItem(block: string, openAttrs: string, result: ParsedFeed): void {
+  // Strip bodies that are prose so an inline <link> or <title> in the HTML
+  // cannot be mistaken for the entry's own link.
+  const linkBlock = block.replace(/<(description|summary|content|content:encoded)\b[\s\S]*?<\/\1\s*>/gi, '')
+  const guid = tagText(block, ['guid', 'id']) || attr(openAttrs, 'rdf:about') || ''
+  const link = linkOf(linkBlock) || ''
+  if (!guid && !link) return
+  result.items.push({
+    guid: guid,
+    link: link,
+    title: tagText(block, ['title']),
+    date: tagText(block, ['published', 'pubDate', 'updated', 'dc:date', 'date', 'created']),
+    author: tagText(block, ['dc:creator', 'creator', 'author', 'name']),
+    summary: tagRaw(block, ['content:encoded', 'content', 'description', 'summary', 'media:description', 'excerpt']),
+  })
 }

@@ -61,7 +61,7 @@ async function readSnapshot(
   const data = await buildSnapshot(rec, cfg, model.items)
   return {
     version: version,
-    itemsVersion: digestVersion(rec, model.version, data.feeds),
+    itemsVersion: digestVersion(model.version, data.feeds),
     items: data.items,
     read: data.read,
     starred: data.starred,
@@ -107,7 +107,8 @@ export function disarmProbe(rec: ServiceRecord): void {
 
 async function probe(rec: ServiceRecord): Promise<void> {
   if (rec.disposed || rec.attached === 0) return
-  touch(rec)
+  // The probe is not the reader: a page left open would otherwise keep
+  // `lastActivity` fresh every PROBE_MS and the idle gate would never close.
   try {
     const version = await fileVersion(rec)
     const held = rec.live.info()
@@ -120,6 +121,9 @@ async function probe(rec: ServiceRecord): Promise<void> {
 
 export async function* frames(rec: ServiceRecord, rev: number, signal: AbortSignal): AsyncGenerator<StreamFrame> {
   rec.attached += 1
+  // Opening a surface is the reader being here; the probe that runs while it
+  // stays open is not.
+  touch(rec)
   armProbe(rec)
   try {
     if (!rec.live.info()) await refresh(rec, { force: true, git: true })
@@ -153,7 +157,7 @@ export function settings(rec: ServiceRecord): RepoConfig {
   return readRepoConfig(rec.root)
 }
 
-async function statVersion(rec: ServiceRecord, files: string[]): Promise<string> {
+async function statVersion(files: string[]): Promise<string> {
   const hash = crypto.createHash('sha1')
   for (const file of files) {
     try {
@@ -180,10 +184,10 @@ export async function fileVersion(rec: ServiceRecord): Promise<string> {
   }
   if (!feedsExists) return 'uninitialized'
   files.push(...await itemShards(rec))
-  return statVersion(rec, files)
+  return statVersion(files)
 }
 
-function snapshotFeed(rec: ServiceRecord, f: FeedDefinition, m: MetaEntry): Feed {
+function snapshotFeed(f: FeedDefinition, m: MetaEntry): Feed {
   let kind: SourceKind = 'rss'
   try {
     kind = kindOf(f)
@@ -205,7 +209,7 @@ function snapshotFeed(rec: ServiceRecord, f: FeedDefinition, m: MetaEntry): Feed
   }
 }
 
-async function shardStamp(rec: ServiceRecord, file: string): Promise<string> {
+async function shardStamp(file: string): Promise<string> {
   try {
     const info = await stat(file)
     return `${info.size}:${info.mtimeMs}`
@@ -228,7 +232,7 @@ async function buildItems(rec: ServiceRecord): Promise<{ version: string; items:
   const hash = crypto.createHash('sha1')
   const stamps = new Map<string, string>()
   for (const file of shards) {
-    const stamp = await shardStamp(rec, file)
+    const stamp = await shardStamp(file)
     stamps.set(file, stamp)
     hash.update(`${file}:${stamp}\n`)
   }
@@ -287,14 +291,14 @@ export async function currentGit(rec: ServiceRecord, recompute: boolean): Promis
   return value
 }
 
-function digestVersion(rec: ServiceRecord, modelVersion: string, feeds: Feed[]): string {
+function digestVersion(modelVersion: string, feeds: Feed[]): string {
   const hash = crypto.createHash('sha1')
   hash.update(modelVersion)
   for (const id of feeds.map(function (feed) { return feed.id }).sort()) hash.update(`\u0000${id}`)
   return hash.digest('hex')
 }
 
-function titlesSignature(rec: ServiceRecord, titles: Map<string, string>): string {
+function titlesSignature(titles: Map<string, string>): string {
   const hash = crypto.createHash('sha1')
   for (const id of Array.from(titles.keys()).sort()) hash.update(`${id}\u0000${titles.get(id) || ''}\n`)
   return hash.digest('hex')
@@ -309,7 +313,7 @@ function yieldToLoop(rec: ServiceRecord): Promise<void> {
 async function searchableTexts(
   rec: ServiceRecord, items: readonly Item[], titles: Map<string, string>, signal?: AbortSignal,
 ): Promise<Map<string, string>> {
-  const signature = titlesSignature(rec, titles)
+  const signature = titlesSignature(titles)
   const rebuildAll = rec.searchTexts === null || signature !== rec.searchTitles
   if (rebuildAll) {
     rec.searchTexts = new Map()
@@ -400,7 +404,7 @@ async function buildSnapshot(rec: ServiceRecord, cfg: RepoConfig, items: Item[])
     }
   }
 
-  const feeds = subscribed.map(function (f) { return snapshotFeed(rec, f, meta[f.id] || {}) })
+  const feeds = subscribed.map(function (f) { return snapshotFeed(f, meta[f.id] || {}) })
 
   // The acts that say which sources the reader reads, decayed to now. The
   // first build of a root that predates the log seeds it from the stars, which
@@ -422,7 +426,18 @@ async function buildSnapshot(rec: ServiceRecord, cfg: RepoConfig, items: Item[])
   return data
 }
 
-export async function getState(
+/**
+ * One `/state` read. The queue is what keeps it from applying an older copy
+ * over a mark this process just announced: `mark` and `star` write through the
+ * same queue, so a snapshot cannot observe the root mid-change.
+ */
+export function getState(
+  rec: ServiceRecord, knownVersion?: string, knownItemsVersion?: string, signal?: AbortSignal,
+): Promise<StateResponse> {
+  return serialize(rec, function () { return getStateNow(rec, knownVersion, knownItemsVersion, signal) })
+}
+
+async function getStateNow(
   rec: ServiceRecord, knownVersion?: string, knownItemsVersion?: string, signal?: AbortSignal,
 ): Promise<StateResponse> {
   touch(rec)
@@ -456,7 +471,7 @@ export async function getState(
   }
   if (version === 'uninitialized') {
     return Object.assign({}, base, {
-      error: `gitfeed: no feeds.json in ${rec.root} — point config.repo at a gitfeed data rec.root, or let the bundle seed an empty directory`,
+      error: `gitfeed: no feeds.json in ${rec.root} — point the repo setting (or $GITFEED_REPO) at a gitfeed data root, or let the bundle seed an empty directory`,
       items: [], read: [], starred: [], feeds: [], reader: cfg.reader,
     })
   }
@@ -465,7 +480,7 @@ export async function getState(
   const model = await buildItems(rec)
   signal?.throwIfAborted()
   const data = await buildSnapshot(rec, cfg, model.items)
-  const itemsVersion = digestVersion(rec, model.version, data.feeds)
+  const itemsVersion = digestVersion(model.version, data.feeds)
   // A reader that loaded over HTTP then opens the stream must be caught up
   // from the same copy the stream holds, so this read feeds the live state too.
   rec.live.apply({

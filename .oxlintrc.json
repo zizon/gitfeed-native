@@ -17,8 +17,7 @@
   "ignorePatterns": [
     "lib/**",
     "node_modules/**",
-    "**/*.js",
-    "**/*.mjs"
+    "**/*.js"
   ],
   "overrides": [
     {
@@ -53,6 +52,11 @@
         "no-unused-vars": [
           "error",
           {
+            // Every unused binding is an error, including a leading parameter
+            // an earlier signature left behind (the default only looks after
+            // the last used one). `_` is the one opt-out, for an interface the
+            // callee cannot change.
+            "args": "all",
             "argsIgnorePattern": "^_",
             "varsIgnorePattern": "^_",
             "caughtErrorsIgnorePattern": "^_"
@@ -248,6 +252,78 @@
               "requireLast": false
             }
           }
+        ],
+        "@stylistic/max-len": [
+          "error",
+          {
+            "code": 140,
+            "ignoreUrls": true,
+            "ignoreStrings": true,
+            "ignoreTemplateLiterals": true
+          }
+        ]
+      }
+    },
+    {
+      // The reader is React: the hooks contract and the JSX list rules are
+      // part of correctness, not taste. `no-danger` stays off on purpose: the
+      // one inner-HTML sink is fed by the sanitizer and is covered by its own
+      // suites.
+      "files": [
+        "src/client/**/*.{ts,tsx}"
+      ],
+      "plugins": [
+        "react"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/exhaustive-deps": "error",
+        "react/jsx-key": "error",
+        "react/jsx-no-duplicate-props": "error",
+        "react/jsx-no-undef": "error",
+        "react/no-danger-with-children": "error"
+      }
+    },
+    {
+      // The two plain scripts are outside the Host/Client compiler faces, so
+      // the linter keeps their formatting: everything else in the tree is
+      // single-quote, no-semicolon.
+      "files": [
+        "build.mjs",
+        "bin/**/*.mjs",
+        "tests/**/*.mjs"
+      ],
+      "jsPlugins": [
+        "@stylistic/eslint-plugin"
+      ],
+      "rules": {
+        "@stylistic/indent": [
+          "error",
+          2
+        ],
+        "@stylistic/semi": [
+          "error",
+          "never"
+        ],
+        "@stylistic/quotes": [
+          "error",
+          "single",
+          {
+            "avoidEscape": true
+          }
+        ],
+        "@stylistic/comma-dangle": [
+          "error",
+          "always-multiline"
+        ],
+        "@stylistic/eol-last": [
+          "error",
+          "always"
+        ],
+        "@stylistic/no-trailing-spaces": "error",
+        "@stylistic/object-curly-spacing": [
+          "error",
+          "always"
         ],
         "@stylistic/max-len": [
           "error",

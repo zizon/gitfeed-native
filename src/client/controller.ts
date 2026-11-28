@@ -16,6 +16,7 @@ import {
   feedFolder,
   feedTitle,
   groupKey,
+  countInViewOf,
   listOf,
   markCountsOf,
 } from './derive.js'
@@ -460,16 +461,15 @@ function heldCount(rec: ControllerRecord): number {
    * list, so a row a refresh is holding still counts as something to read.
    */
 function countInView(rec: ControllerRecord): number {
-  const query = rec.ui.query.trim()
-  let n = 0
-  for (const item of rec.data.items) {
-    if (rec.ui.feedId && item.feed !== rec.ui.feedId) continue
-    if (rec.ui.filter === 'unread' && rec.data.read.has(item.id)) continue
-    if (rec.ui.filter === 'starred' && !rec.data.starred.has(item.id)) continue
-    if (query && !(rec.ui.searchIds && rec.ui.searchIds.has(item.id))) continue
-    n++
-  }
-  return n
+  return countInViewOf({
+    items: rec.data.items,
+    read: rec.data.read,
+    starred: rec.data.starred,
+    filter: rec.ui.filter,
+    query: rec.ui.query,
+    searchIds: rec.ui.searchIds,
+    feedId: rec.ui.feedId,
+  })
 }
 
 /**

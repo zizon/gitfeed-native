@@ -41,11 +41,11 @@ export function createTransport(ports: TransportPorts): Transport {
   }
   return {
     reconnect: function () { reconnect(record) },
-    search: function (query, signal) { return search(record, query, signal) },
-    body: function (id, signal) { return body(record, id, signal) },
+    search: function (query, signal) { return search(query, signal) },
+    body: function (id, signal) { return body(id, signal) },
     mark: function (ids, value, shown) { return mark(record, ids, value, shown) },
-    star: function (id, on) { return star(record, id, on) },
-    attention: function (kind, item, feed) { attention(record, kind, item, feed) },
+    star: function (id, on) { return star(id, on) },
+    attention: function (kind, item, feed) { attention(kind, item, feed) },
     addFeed: function (url, folder) { return addFeed(record, url, folder) },
     importOpml: function (opml, replace) { return importOpml(record, opml, replace) },
     exportOpml: function () { return exportOpml(record) },
@@ -68,22 +68,19 @@ export function createTransport(ports: TransportPorts): Transport {
 }
 
 
-/** Stop calling a row new once the fade that introduced it is done. */
-
-
 /**
    * Ask the Host which rows match a query. The body text is the Host's to
    * search: it holds it whole, and the reader holds the list's half of it.
    * @param query - what the reader typed.
    * @returns the matching ids, in archive order.
    */
-function body(rec: TransportRecord, id: string, signal?: AbortSignal): Promise<Item | null> {
+function body(id: string, signal?: AbortSignal): Promise<Item | null> {
   return request('/item', { id: id }, signal).then(function (payload) {
     return payload.item ? payload.item : null
   })
 }
 
-function search(rec: TransportRecord, query: string, signal?: AbortSignal): Promise<string[]> {
+function search(query: string, signal?: AbortSignal): Promise<string[]> {
   if (!query.trim()) return Promise.resolve([])
   return request('/search', { query: query }, signal).then(function (payload) {
     return Array.isArray(payload.ids) ? payload.ids : []
@@ -188,13 +185,13 @@ function mark(rec: TransportRecord, ids: string[], value: boolean, shown: Readon
   })
 }
 
-function star(rec: TransportRecord, id: string, on: boolean): Promise<void> {
+function star(id: string, on: boolean): Promise<void> {
   // The load that follows is what settles the version: the answer to the
   // star names the root, not the state this reader is holding.
   return request('/star', { ids: [id], star: on }).then(function () { /* the frame settles it */ })
 }
 
-function attention(rec: TransportRecord, kind: 'open' | 'star', item: string, feed: string): void {
+function attention(kind: 'open' | 'star', item: string, feed: string): void {
   if (!item || !feed) return
   request('/attention', { kind: kind, item: item, feed: feed }).catch(function () {
     // The order is built from what the Host kept; nothing here is the
@@ -338,7 +335,7 @@ async function runAction(rec: TransportRecord, name: string): Promise<void> {
     } else if (name === 'sync') {
       rec.ports.toast(rec.t('toast.sync'))
     } else {
-      rec.ports.toast(`${name}: ok`)
+      rec.ports.toast(rec.t('toast.actionDone', { name: name }))
     }
     await showAll(rec)
   } catch (err) {

@@ -8,6 +8,21 @@ import { STREAM_ATTEMPTS, STREAM_RETRY_MS, armFresh, dataOf, uiOf } from './tran
 import type { TransportRecord } from './transport-core.js'
 
 /**
+ * The Host's error frame is JSON; a surface shows its message, not the blob.
+ * @param text - the frame's data.
+ * @returns the message the frame carries, or the text when it is not a frame.
+ */
+function errorMessage(text: string): string {
+  try {
+    const frame = JSON.parse(text) as { message?: unknown }
+    if (typeof frame.message === 'string' && frame.message) return frame.message
+  } catch {
+    // Not a frame: show what arrived.
+  }
+  return text
+}
+
+/**
    * Publish one complete item model with the facts that came with it. Both the
    * HTTP load and the rec.stream's first frame end here, so a surface cannot tell
    * which of them delivered its rows.
@@ -107,7 +122,6 @@ function applyWelcome(rec: TransportRecord, frame: StreamWelcome): void {
   commitModel(rec, frame.items, frame)
 }
 
-/** Apply what changed since the revision this surface holds. */
 /** The item side of one delta: its rows, the id map, and the arrivals it brought. */
 function itemsOfDelta(
   rec: TransportRecord, before: ReaderData, frame: StreamDelta,
@@ -297,22 +311,25 @@ export function openStream(rec: TransportRecord): void {
   rec.stream = source
   source.addEventListener('open', function () {
     if (rec.stream !== source) return
-    rec.streamAttempts = 0
+    // `open` fires on every browser-level retry too; the counter is reset by a
+    // frame, so a Host that accepts and drops the connection still backs off.
     rec.streaming = true
   })
   source.addEventListener('welcome', function (event: Event) {
     if (rec.stream !== source) return
+    rec.streamAttempts = 0
     applyWelcome(rec, JSON.parse(String((event as MessageEvent).data)) as StreamWelcome)
   })
   source.addEventListener('delta', function (event: Event) {
     if (rec.stream !== source) return
+    rec.streamAttempts = 0
     applyDelta(rec, JSON.parse(String((event as MessageEvent).data)) as StreamDelta)
   })
   source.addEventListener('error', function (event: Event) {
     if (rec.stream !== source) return
     const text: unknown = (event as MessageEvent).data
     if (typeof text === 'string' && text) {
-      streamFailed(rec, text)
+      streamFailed(rec, errorMessage(text))
       return
     }
     // A transport failure. The browser's own retry gets a few chances, then

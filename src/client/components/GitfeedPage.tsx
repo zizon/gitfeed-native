@@ -185,10 +185,12 @@ function usePaneResize(
       function up() {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', up)
+        window.removeEventListener('pointercancel', up)
         if (which === 'rail') setDragging(false)
       }
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
+      window.addEventListener('pointercancel', up)
     }
   }
 

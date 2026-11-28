@@ -36,8 +36,8 @@ docs/data-format.md         item shards, the two stores, the merge rules
 docs/custom-feeds.md        custom feeds: the script interface and the rules
 docs/jobs.md                runner contract, primitives, and the ratchet
 docs/engineering.md         this note: registration, layout, build, gates, release
-docs/history/               point-in-time records: the removed Actions job, cloud sync
-docs/screenshots/           the images the README shows (shipped with the package)
+docs/history/               point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 audit
+docs/screenshots/           the images the README shows (loaded from the repository, not shipped)
 src/client/                 native reader: controller, transport (the event stream), derivations, viewport, prefs, hooks, components, styles, locales
                             Names follow the Host's own convention: React component
                             files are PascalCase (`FeedRail.tsx`), every other file
@@ -58,8 +58,9 @@ node_modules/               build toolchain (gitignored)
 ```
 
 The published package (`files` in `package.json`) contains `lib/`, `bin/`,
-`cordis.patch.yml`, `locale/`, `icon.svg`, `docs/screenshots/`, and the README.
-It never contains feeds, items, or read state.
+`cordis.patch.yml`, `locale/`, `icon.svg`, and the README. It never contains
+feeds, items, or read state, and the screenshots stay in the repository —
+README images are absolute URLs, so npm does not need them.
 
 ## Development
 
@@ -96,10 +97,13 @@ directory: `node -e "console.log(require.resolve('@zizon/gitfeed-native'))"`
 should print the checkout's `lib/index.js`.
 
 The build uses `tsc` for the ESM Host tree and `esbuild` for the Client bundle,
-both from `node_modules`. The Client resolves `react` and
-`@deepseek-ai/dsh-client-ui-primitives` from the Harness platform module table
-(both stay external in the bundle) and writes its own CSS against the
-documented `--dsw-*` tokens.
+both from `node_modules`. The Client resolves `react`,
+`@deepseek-ai/dsh-client-ui-primitives`, and `@deepseek-ai/dsh-client-store`
+from the Harness platform module table (all stay external in the bundle) and
+writes its own CSS against the documented `--dsw-*` tokens. The two
+`@deepseek-ai` client packages are devDependencies pinned to the shell's
+version, so the Client is typechecked against their real declarations instead
+of a handwritten mirror.
 
 ### Quality gates
 
@@ -117,11 +121,24 @@ pnpm lint        # oxlint, including the type-aware rules
 protocols, the timer-runtime check against a real Harness checkout, and the
 architecture ratchet that keeps a second clock out of the Host half. Suites are
 plain node scripts driven by `tests/run.mjs`; no test framework is installed.
-CI runs the same four gates on every push, on the floor `engines` declares
-(Node 24.9, which is what the Harness itself requires) and the latest 24.
+CI runs the gates on every push to `main` and every pull request: install,
+lint, and test (whose build step is also the typecheck). Its matrix is the
+range `engines` declares — `^24.22.3 || >=26.13.1`, the same range the Harness
+requires — and the latest 24.
 
 Lint reads the single root `tsconfig.json`, so Host and Client files resolve
-from one project; `pnpm lint:fix` also applies the formatting rules.
+from one project, and it runs over the whole tree — `src/`, `tests/`, and the
+two `.mjs` scripts — not only the compiled halves. React's hooks and JSX rules
+cover the Client surface; `exhaustive-deps` stays off because the surfaces
+list the state slices they read rather than the rebuilt snapshot object.
+`pnpm lint:fix` also applies the formatting rules.
+
+Dead code is a gate, at both layers. The compiler runs with
+`noUnusedLocals` and `noUnusedParameters` in every tsconfig, so an unused
+import, local, type, or function fails `pnpm build` and `pnpm typecheck`; the
+linter's `no-unused-vars` runs with `args: "all"`, so a leading parameter an
+older signature left behind is caught too. A binding that must stay for an
+interface is named `_…`, which both layers ignore.
 
 Strings are built with template literals, never `+`: `prefer-template` rejects
 concatenation, `no-useless-concat` catches the literal-only case that rule
@@ -171,6 +188,15 @@ same everywhere.
 The thresholds are a ratchet at the code's current worst, so new debt fails
 while existing code needs no rewrite. Every file is now under the 600-line cap;
 a file that outgrows it splits along the seams the steps already have.
+
+## Harness compatibility
+
+The package declares no `engines.dsh`: the Host and Client code is tested
+against the Harness checkout the build is developed against, and the admission
+path handles both the pre-0.2.2 generation (Connection's `requestRejection`)
+and the newer one (the web server authenticates before the handler). A hard
+range would therefore be narrower than the code; declare one only once a
+minimum Harness is a product decision.
 
 ## Release
 

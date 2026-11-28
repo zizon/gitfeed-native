@@ -18,4 +18,6 @@ overrides:
   minimatch: ^11.0.1
 
 allowBuilds:
-  esbuild: set this to true or false
+  # esbuild's platform binary comes from an optional dependency, so its
+  # postinstall is not needed for the build.
+  esbuild: false

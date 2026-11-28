@@ -40,6 +40,8 @@ export interface GitfeedOptions {
   syncMinutes?: number
   /** Ceiling of the sync backoff. */
   syncMaxMinutes?: number
+  /** Clock, injectable for tests; the Host uses the wall clock. */
+  now?: () => number
 }
 
 export interface MetaEntry {
@@ -108,6 +110,7 @@ export interface ServiceRecord {
   syncMinutes: number
   syncMaxMinutes: number
   timers: JobTimers
+  clock: () => number
   itemsCache: { version: string | null; items: Item[] | null }
   shardRows: Map<string, { stamp: string; rows: Item[] }>
   gitCache: { at: number; value: GitInfo | null }

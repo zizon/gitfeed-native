@@ -374,7 +374,8 @@ function fakeResponse() {
     end() { state.ended += 1 },
     on() { return res },
   }
-  const outcome = await createEventsHandler({ frames() { return (async function* () { yield welcome })() } }, function () { return undefined }, log)(fakeRequest(), res)
+  const source = { frames() { return (async function* () { yield welcome })() } }
+  const outcome = await createEventsHandler(source, function () { return undefined }, log)(fakeRequest(), res)
   ok(outcome === undefined, 'a response throwing on write does not reject the handler', outcome)
   ok(warnings.length === 1 && String(warnings[0]).includes('write after end'), 'its error is reported', warnings)
   ok(state.ended === 1, 'and the response is ended', state.ended)

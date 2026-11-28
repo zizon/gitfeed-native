@@ -1,35 +1,58 @@
 /** Formatting and the untrusted-HTML sanitizer. */
 
 import { DIGEST_CHARS } from './constants.js'
+import type { Translate } from './locales.js'
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
 }
 
-export function fmtTime(iso: string): string {
+/** The reader's local calendar day, not UTC: a row dated late in the day is
+ * still that day where the reader is. */
+function localDay(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/**
+ * A past instant as the compact age a row or a status line shows.
+ * @param iso - the instant.
+ * @param t - the surface's dictionary.
+ * @returns the age, or '' when the instant is not a date.
+ */
+export function fmtTime(iso: string, t: Translate): string {
   const time = new Date(iso).getTime()
   if (!Number.isFinite(time)) return ''
   const diff = Date.now() - time
   const minute = 60000
   const hour = 3600000
   const day = 86400000
-  if (diff < minute) return 'now'
-  if (diff < hour) return `${Math.floor(diff / minute)}m`
-  if (diff < day) return `${Math.floor(diff / hour)}h`
-  if (diff < 7 * day) return `${Math.floor(diff / day)}d`
-  return new Date(iso).toISOString().slice(0, 10)
+  // A future date (within the parser's one-day clamp) reads as "now" rather
+  // than as a negative age.
+  if (diff < minute) return t('age.now')
+  if (diff < hour) return t('age.minutes', { n: Math.floor(diff / minute) })
+  if (diff < day) return t('age.hours', { n: Math.floor(diff / hour) })
+  if (diff < 7 * day) return t('age.days', { n: Math.floor(diff / day) })
+  return localDay(new Date(time))
 }
 
-export function fmtIn(iso: string): string {
+/**
+ * A future instant as the compact distance a status line shows.
+ * @param iso - the instant.
+ * @param t - the surface's dictionary.
+ * @returns the distance, or '' when the instant is not a date.
+ */
+export function fmtIn(iso: string, t: Translate): string {
   const time = new Date(iso).getTime()
   if (!Number.isFinite(time)) return ''
   const diff = time - Date.now()
-  if (diff <= 0) return 'now'
+  if (diff <= 0) return t('age.now')
   const hour = 3600000
   const day = 86400000
-  if (diff < hour) return `${Math.max(1, Math.round(diff / 60000))}m`
-  if (diff < day) return `${Math.round(diff / hour)}h`
-  return `${Math.round(diff / day)}d`
+  if (diff < hour) return t('age.minutes', { n: Math.max(1, Math.round(diff / 60000)) })
+  if (diff < day) return t('age.hours', { n: Math.round(diff / hour) })
+  return t('age.days', { n: Math.round(diff / day) })
 }
 
 export function fmtDate(iso: string): string {

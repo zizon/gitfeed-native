@@ -243,7 +243,8 @@ if (engine === undefined || esbuild === undefined) {
     stream.fire('error', JSON.stringify({ t: 'error', protocol: 1, message: 'gitfeed: no feeds.json' }))
     await sleep(0)
     const toast = controller.get().toast
-    ok(!!toast && toast.error === true && toast.text.includes('no feeds.json'), 'a stream error reaches the reader', toast && toast.text)
+    ok(!!toast && toast.error === true && toast.text === 'gitfeed: no feeds.json',
+      'a stream error reaches the reader as its message, not as JSON', toast && toast.text)
     ok(controller.get().toast !== originalToast, 'and is not the banner that was there', originalToast)
 
     // A transport failure is not hidden behind a second path any more: the
@@ -279,6 +280,24 @@ if (engine === undefined || esbuild === undefined) {
     ok(ids(emptied).length === 1 && ids(emptied)[0] === 'fresh',
       'and an arrival lands in it instead of being held behind the stale flag', ids(emptied))
     emptied.dispose()
+
+    // A frame is a working connection: it resets the give-up budget, so two
+    // bursts of failures separated by a frame do not close the stream early.
+    const budget = createController(t, createPrefs())
+    budget.mount()
+    await sleep(0)
+    const budgetStream = FakeEventSource.instances[FakeEventSource.instances.length - 1]
+    budgetStream.fire('error', undefined)
+    budgetStream.fire('error', undefined)
+    budgetStream.fire('welcome', welcome(1, [item('kept', '2026-11-09T12:00:00.000Z')], []))
+    budgetStream.fire('error', undefined)
+    budgetStream.fire('error', undefined)
+    await sleep(0)
+    ok(budgetStream.closed === false, 'a frame resets the stream\'s give-up budget', budgetStream.closed)
+    budgetStream.fire('error', undefined)
+    await sleep(0)
+    ok(budgetStream.closed === true, 'and three failures after the frame close it', budgetStream.closed)
+    budget.dispose()
 
     // A surface that never received a frame says so on the empty pane.
     const blank = createController(t, createPrefs())

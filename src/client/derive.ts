@@ -294,6 +294,15 @@ export function exhaustedGroups(
   return out
 }
 
+/** The part of the reader's scope the marking counts read. */
+export interface MarkView {
+  items: readonly Item[]
+  read: ReadonlySet<string>
+  feeds: ReadonlyMap<string, Feed>
+  feedId: string | null
+  uncategorized: string
+}
+
 /**
  * What each marking scope would touch, so the menu can state the size before
  * it acts.
@@ -301,7 +310,7 @@ export function exhaustedGroups(
  * @param visible - the rows on screen, already filtered and searched.
  * @returns one count per scope the mark menu offers.
  */
-export function markCountsOf(view: ReaderView, visible: readonly Item[]): MarkCounts {
+export function markCountsOf(view: MarkView, visible: readonly Item[]): MarkCounts {
   let results = 0
   for (const item of visible) {
     if (!view.read.has(item.id)) results += 1
@@ -317,4 +326,32 @@ export function markCountsOf(view: ReaderView, visible: readonly Item[]): MarkCo
     if (folder && feedFolder(view.feeds, item.feed, view.uncategorized) === folder) folderCount += 1
   }
   return { results: results, source: source, folder: folderCount, all: all, folderName: folder }
+}
+
+/**
+ * How many rows the current view holds, counted from the archive rather than
+ * from the list, so a row a refresh is holding still counts as something to
+ * read.
+ * @param view - the filter, query, and source that define the view.
+ * @returns the count.
+ */
+export function countInViewOf(view: {
+  items: readonly Item[]
+  read: ReadonlySet<string>
+  starred: ReadonlySet<string>
+  filter: Filter
+  query: string
+  searchIds: ReadonlySet<string> | null
+  feedId: string | null
+}): number {
+  const query = view.query.trim()
+  let n = 0
+  for (const item of view.items) {
+    if (view.feedId && item.feed !== view.feedId) continue
+    if (view.filter === 'unread' && view.read.has(item.id)) continue
+    if (view.filter === 'starred' && !view.starred.has(item.id)) continue
+    if (query && !(view.searchIds && view.searchIds.has(item.id))) continue
+    n++
+  }
+  return n
 }

@@ -52,7 +52,7 @@ export function GitStatus({ state, t }: { state: ClientState; t: Translate }) {
         className={syncJob.last && !syncJob.last.ok ? 'gf-warn' : undefined}
         title={detail}
       >
-        {`⇄ ${minutesOf(syncJob)}m`}
+        {t('status.syncChip', { n: minutesOf(syncJob) })}
       </span>,
     )
   }
@@ -67,7 +67,7 @@ export function RefreshState({ state, t }: { state: ClientState; t: Translate })
   // Partial failures stay quiet: the Feeds list marks those rows and the
   // tooltip carries the counts. Only a run where every feed failed is an alarm.
   const broken = run ? !run.ok : false
-  const age = job.lastRunAt ? fmtTime(job.lastRunAt) : t('status.never')
+  const age = job.lastRunAt ? fmtTime(job.lastRunAt, t) : t('status.never')
   const words = jobWords(job, t)
   const title = [
     words.cadence,

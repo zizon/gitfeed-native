@@ -237,13 +237,13 @@ function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone
       >
         <span className="gf-row-title">
           {unread ? <span className="gf-dot" aria-hidden="true" /> : null}
-          <span className="t">{item.title || '(untitled)'}</span>
+          <span className="t">{item.title || t('article.untitled')}</span>
         </span>
         <span className="gf-row-meta">
           {/* Every row under a source section would repeat the name the sticky
               header already carries; only an ungrouped list needs it per row. */}
           {groupBy === 'feed' ? null : <span className="feed-name">{controller.feedTitle(item.feed)}</span>}
-          <span className="when">{fmtTime(item.date)}</span>
+          <span className="when">{fmtTime(item.date, t)}</span>
         </span>
         {/* The digest line is part of the row's shape: an entry with no summary
             keeps an empty line there, so a row without a preview is the same

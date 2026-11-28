@@ -10,7 +10,7 @@ so installing, updating, and sharing the plugin never touches subscriptions,
 items, or read state — it writes nothing into that repository and asks for no
 token. Fetching happens where the reader runs, on the Host's own job runner;
 there is no server-side job to arm. The reference notes are in
-[`docs/`](docs/), listed under [Documentation](#documentation).
+[`docs/`](https://github.com/zizon/gitfeed-native/tree/main/docs), listed under [Documentation](#documentation).
 
 ## What it looks like
 
@@ -125,8 +125,14 @@ double-click it to reset. The width is stored with the main page's list width.
 
 ## Install
 
-The package needs Node 24.9 or newer — the floor the Harness runs on, and the
-one `engines` declares.
+The package needs the Node range the Harness itself runs on —
+`^24.22.3 || >=26.13.1` — which is the one `engines` declares.
+
+It is developed and tested against the Harness release the development checkout
+runs. The package deliberately declares no `engines.dsh` floor: the stream
+admission supports both the pre-0.2.2 generation (Connection's browser check)
+and the newer one (the web server authenticates before the handler), so a hard
+range would refuse Harnesses the code already works with.
 
 Harness installs the bundle the same way it installs any external plugin:
 `plugin_manager` with a package spec, or **Plugins → Add source** in the Web UI.
@@ -238,7 +244,7 @@ running generation actually offers instead of assuming one release's shape:
   through Connection's `requestRejection`; from 0.2.2 the web server
   authenticates every route before dispatch and Connection no longer carries
   the method. The stream route calls the check when it exists and falls back to
-  its own origin fence otherwise ([events.ts](src/host/events.ts),
+  its own origin fence otherwise ([events.ts](https://github.com/zizon/gitfeed-native/blob/main/src/host/events.ts),
   `streamAdmission`), so a Host restart on either generation serves the reader.
   Calling the removed method made every stream request fail before its first
   byte, which the page could only show as a reader with no state.
@@ -251,7 +257,7 @@ needs only a page reload unless its Host half changed.
 ## Reading
 
 A tour; the full description, the list's model, the source order, and the design
-language are in [`docs/reading.md`](docs/reading.md).
+language are in [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/reading.md).
 
 - **Filters**: Unread / All / Starred, with search over title, summary, and feed
   title answered by the Host.
@@ -297,8 +303,8 @@ server-side job, no workflow to keep in sync, and no token to hand to CI.
   run judges nothing and writes nothing, so the next start begins from the same
   deadlines. The cadences in full, the CLI (`gitfeed fetch`, `import-opml`,
   `init`), and the cron entry for an always-on machine are in
-  [`docs/fetching.md`](docs/fetching.md); the runner contract is
-  [`docs/jobs.md`](docs/jobs.md).
+  [`docs/fetching.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/fetching.md); the runner contract is
+  [`docs/jobs.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/jobs.md).
 
 ## Configuration
 
@@ -433,31 +439,31 @@ id sets. A fetch writes only the gitignored `.local/` cache.
 `id` is `sha1(feedId + "|" + guid-or-link)` truncated to 16 hex characters, so a
 re-published entry is never imported twice. The two item stores, the merge
 rules, and the `merge=union` attributes are in
-[`docs/data-format.md`](docs/data-format.md).
+[`docs/data-format.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/data-format.md).
 
 A subscription with no feed behind it may name a script: the declaration, the
 interface, and a worked example are in
-[`docs/custom-feeds.md`](docs/custom-feeds.md).
+[`docs/custom-feeds.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/custom-feeds.md).
 
 ## Documentation
 
 | note | covers |
 | --- | --- |
-| [`docs/reading.md`](docs/reading.md) | the page, the list's visible-window model, the source order, the design language |
-| [`docs/state-stream.md`](docs/state-stream.md) | the event stream: deltas, revisions, digests, measured cost |
-| [`docs/fetching.md`](docs/fetching.md) | the two adaptive jobs, the CLI, cron |
-| [`docs/data-format.md`](docs/data-format.md) | item shards, the two stores, merge rules |
-| [`docs/custom-feeds.md`](docs/custom-feeds.md) | a script-backed subscription: interface, rules, example |
-| [`docs/engineering.md`](docs/engineering.md) | bundle registration, layout, build, gates, release |
-| [`docs/jobs.md`](docs/jobs.md) | the runner contract, primitives, ratchet |
-| [`docs/list-state.md`](docs/list-state.md) | the item list's state machine (review, 2026-11-13) |
-| [`docs/async-api.md`](docs/async-api.md) | the async boundaries, surface by surface (review, 2026-11-09) |
-| [`docs/ui-audit.md`](docs/ui-audit.md) | the client surfaces against the app's design rules (2026-11-09) |
-| [`docs/history/`](docs/history/) | point-in-time records: the removed Actions job, cloud sync |
+| [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/reading.md) | the page, the list's visible-window model, the source order, the design language |
+| [`docs/state-stream.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/state-stream.md) | the event stream: deltas, revisions, digests, measured cost |
+| [`docs/fetching.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/fetching.md) | the two adaptive jobs, the CLI, cron |
+| [`docs/data-format.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/data-format.md) | item shards, the two stores, merge rules |
+| [`docs/custom-feeds.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/custom-feeds.md) | a script-backed subscription: interface, rules, example |
+| [`docs/engineering.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/engineering.md) | bundle registration, layout, build, gates, release |
+| [`docs/jobs.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/jobs.md) | the runner contract, primitives, ratchet |
+| [`docs/list-state.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/list-state.md) | the item list's state machine (review, 2026-11-13) |
+| [`docs/async-api.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/async-api.md) | the async boundaries, surface by surface (review, 2026-11-09) |
+| [`docs/ui-audit.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/ui-audit.md) | the client surfaces against the app's design rules (2026-11-09) |
+| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 audit |
 
 The published package contains `lib/`, `bin/`, `cordis.patch.yml`, `locale/`,
-`icon.svg`, `docs/screenshots/`, and this README; the notes above are
-repository documentation.
+`icon.svg`, and this README; the notes and screenshots above are repository
+documentation, linked absolutely so they work from the npm page too.
 
 ## Limitations
 
@@ -496,4 +502,4 @@ repository documentation.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/zizon/gitfeed-native/blob/main/LICENSE).

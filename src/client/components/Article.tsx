@@ -108,6 +108,8 @@ function ArticleTopBar({ state, controller, t, compact, feed, host, starred, unr
 
 export function Article({ state, controller, t, compact }: ArticleProps) {
   const item = state.byId.get(state.current || '')
+  const itemId = item ? item.id : ''
+  const itemSummary = item ? item.summary : ''
   const bodyRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // Past the opening of the article the reading flow matters more than the
@@ -118,9 +120,8 @@ export function Article({ state, controller, t, compact }: ArticleProps) {
   const host = item && item.link && /^https?:/i.test(item.link) ? item.link : null
   const base = host || (feed && feed.siteUrl) || window.location.href
   const html = useMemo(function () {
-    if (!item) return ''
-    return sanitize(item.summary || '', base)
-  }, [item && item.id, item && item.summary, base])
+    return sanitize(itemSummary || '', base)
+  }, [itemSummary, base])
 
   useEffect(function () {
     const el = bodyRef.current
@@ -140,10 +141,15 @@ export function Article({ state, controller, t, compact }: ArticleProps) {
   useEffect(function () {
     const el = scrollRef.current
     if (!el) return
+    // React reuses the scroller when the open row changes, so a new article
+    // would otherwise open at the previous one's depth with its float control
+    // already showing.
+    el.scrollTop = 0
+    setDeep(false)
     const onScroll = function () { setDeep(el.scrollTop > 240) }
     el.addEventListener('scroll', onScroll, { passive: true })
     return function () { el.removeEventListener('scroll', onScroll) }
-  }, [item && item.id])
+  }, [itemId])
 
   if (!item) {
     return compact ? null : <EmptyArticle t={t} />
@@ -178,7 +184,7 @@ export function Article({ state, controller, t, compact }: ArticleProps) {
     <div className="gf-article-scroll" ref={scrollRef}>
       <h1>
         {host
-          ? <a href={host} target="_blank" rel="noopener noreferrer">{item.title || '(untitled)'}</a>
+          ? <a href={host} target="_blank" rel="noopener noreferrer">{item.title || t('article.untitled')}</a>
           : (item.title || '(untitled)')}
       </h1>
       {body}

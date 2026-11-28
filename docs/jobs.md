@@ -73,7 +73,7 @@ are the read and the teardown.
 | `add(job)` | the service, twice, at construction | registers the job, arms its first deadline, returns its handle |
 | `handle.runNow(scope)` | the Fetch/Sync buttons | runs the job in its chain, then re-arms |
 | `handle.nudge(delay, cap)` | a mark, a star, a subscription change | moves the deadline to the end of the burst |
-| `touch()` | every `/state` request | re-arms jobs that slept through an idle window |
+| `touch()` | every `/state` request and every stream connection | re-arms jobs that slept through an idle window |
 | `status()` | `/state`, the agent tool | the job list the UI renders |
 | `dispose()` | the plugin's teardown effect | stops the run in flight — no new feed starts, the reads in flight are cut — and makes a pending pass inert |
 

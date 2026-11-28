@@ -127,18 +127,82 @@ async function requireRemote(root: string): Promise<void> {
   if (!remotes) throw new Error(`gitfeed: ${root} has no git remote; add an origin, then try again`)
 }
 
+/** Whether git has a rebase in progress in this checkout. */
+export function rebaseInProgress(root: string): boolean {
+  return existsSync(path.join(root, '.git', 'rebase-merge')) || existsSync(path.join(root, '.git', 'rebase-apply'))
+}
+
+/** Whether the branch has an upstream to pull from. */
+async function hasUpstream(root: string): Promise<boolean> {
+  try {
+    await runGit(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'])
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The answer for a pull that stopped on a conflict.
+ *
+ * A conflict leaves the checkout mid-rebase, and every later `git commit`
+ * refuses until someone resolves it. The plugin cannot resolve `feeds.json`
+ * itself, but it can undo the rebase it started so the checkout is usable, and
+ * say the one thing the reader has to do.
+ * @param root - checkout directory.
+ * @param action - the action that hit the conflict.
+ * @returns the settled result to answer with.
+ */
+async function conflictResult(root: string, action: string): Promise<GitActionResult> {
+  try {
+    await runGit(root, ['rebase', '--abort'])
+  } catch {
+    // Best effort: even when git will not abort, the message names the state.
+  }
+  return {
+    ok: false,
+    action: action,
+    error: `gitfeed: ${root} has a merge conflict (feeds.json and config.json are edited by hand) — resolve it on a machine with a shell, then ${action} again`,
+  }
+}
+
 /**
  * Pull with a rebase, preserving uncommitted read state.
  * @param {string} root checkout directory.
  * @returns {Promise<{ok:boolean, action:string, output?:string, error?:string}>} settled result.
  */
 export async function pull(root: string): Promise<GitActionResult> {
+  const rebasing = rebaseInProgress(root)
   try {
     await requireRemote(root)
     const output = await runGit(root, ['pull', '--rebase', '--autostash'])
     return { ok: true, action: 'pull', output: output.trim() }
   } catch (err) {
+    // The rebase this pull started, not one the user was already resolving.
+    if (!rebasing && rebaseInProgress(root)) return await conflictResult(root, 'pull')
     return { ok: false, action: 'pull', error: gitMessage(err) }
+  }
+}
+
+/**
+ * Rebase a just-committed sync onto its upstream.
+ *
+ * A conflict is answered by undoing the rebase and naming the file; any other
+ * failure is reported rather than swallowed, because a push after a failed
+ * pull only repeats the remote's complaint. A checkout with no upstream has
+ * nothing to rebase onto, and the push's `-u` fallback is its setup.
+ * @param root - checkout directory.
+ * @returns the failure to answer with, or null when the sync may push.
+ */
+async function rebaseForSync(root: string): Promise<GitActionResult | null> {
+  if (!(await hasUpstream(root))) return null
+  const rebasing = rebaseInProgress(root)
+  try {
+    await runGit(root, ['pull', '--rebase', '--autostash'])
+    return null
+  } catch (err) {
+    if (!rebasing && rebaseInProgress(root)) return await conflictResult(root, 'sync')
+    return { ok: false, action: 'sync', error: gitMessage(err) }
   }
 }
 
@@ -155,11 +219,12 @@ function hasShards(dir: string): boolean {
  * Commit the reader's state files, rebase on the remote, and push.
  *
  * A local copy that was attached to a repository in place (`git init`, then a
- * remote) may have no upstream yet and no merge history; the pull is therefore
- * best-effort and the push falls back to `-u origin HEAD`. A rejected push
- * still surfaces the remote's own error. The very first commit of such a
- * directory takes the whole seeded tree as the baseline, so the item shards it
- * copied from the bundle are tracked from then on.
+ * remote) may have no upstream yet and no merge history; the pull is skipped
+ * when there is nothing to rebase onto, and the push falls back to
+ * `-u origin HEAD`. A rejected push still surfaces the remote's own error. The
+ * very first commit of such a directory takes the whole seeded tree as the
+ * baseline, so the item shards it copied from the bundle are tracked from then
+ * on.
  * @param {string} root checkout directory.
  * @returns {Promise<{ok:boolean, action:string, committed?:boolean, output?:string, error?:string}>} settled result.
  */
@@ -205,12 +270,8 @@ export async function sync(root: string): Promise<GitActionResult> {
       await runGit(root, ['commit', '-m', 'reader: sync state'])
       committed = true
     }
-    try {
-      await runGit(root, ['pull', '--rebase', '--autostash'])
-    } catch {
-      // No upstream yet (a fresh `git init` + remote) or a diverged history:
-      // the push below is the authority on whether the result is on the remote.
-    }
+    const rebaseFailure = await rebaseForSync(root)
+    if (rebaseFailure) return rebaseFailure
     try {
       await runGit(root, ['push'])
     } catch {

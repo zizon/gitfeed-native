@@ -347,7 +347,7 @@ export async function setFeedFolder(rec: ServiceRecord, id: string | undefined, 
 
 export async function gitAction(rec: ServiceRecord, name: string): Promise<GitActionResult> {
   touch(rec)
-  if (!rec.allowGit) throw new Error('git actions are disabled by the gitfeed plugin config (rec.allowGit)')
+  if (!rec.allowGit) throw new Error('git actions are disabled by the plugin config (allowGit: false)')
   const info = await readGitInfo(rec.root)
   if (!info.repo) {
     const localCopy = `gitfeed: ${rec.root} is a local copy, not a git working tree`

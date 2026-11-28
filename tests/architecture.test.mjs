@@ -50,6 +50,22 @@ ok(JSON.stringify(okSites) === JSON.stringify(['transport-core.ts']), 'the trans
 const proseStatus = hostFiles.filter((name) => /\.test\(messageOf\(/.test(readFileSync(path.join(HOST_DIR, name), 'utf8')))
 ok(proseStatus.length === 0, 'no Host module decides a status from an error message', proseStatus)
 
+// The compiler is asked about dead bindings, not only the linter: an unused
+// local, import, type, or parameter fails the build. `_` is the one opt-out.
+for (const name of ['tsconfig.json', 'tsconfig.host.json', 'tsconfig.client.json']) {
+  const config = JSON.parse(readFileSync(path.join(repoRoot, name), 'utf8'))
+  const options = config.compilerOptions || {}
+  ok(options.noUnusedLocals === true && options.noUnusedParameters === true,
+    `${name} rejects unused locals and parameters`, options)
+}
+
+// One control per row action. The rail once drew two identical unsubscribe
+// buttons after the row's actions moved into their own part: one handler, one
+// label, two presses.
+const rail = readFileSync(path.join(repoRoot, 'src', 'client', 'components', 'feed-rail-parts.tsx'), 'utf8')
+const removeControls = rail.match(/className="gf-rail-x"/g) || []
+ok(removeControls.length === 1, 'a feed row draws one unsubscribe control', removeControls.length)
+
 const entry = readFileSync(path.join(repoRoot, 'src', 'index.ts'), 'utf8')
 ok(/export const inject = \[[^\]]*'timer'[^\]]*\]/.test(entry), 'the plugin injects the timer service')
 ok(/ctx\.timeout\(/.test(entry), 'the plugin arms each job through ctx.timeout')

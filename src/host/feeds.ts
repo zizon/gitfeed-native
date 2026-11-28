@@ -4,7 +4,7 @@ import { parseFeed } from './xml.js'
 import { PAGE_ACCEPT, USER_AGENT, classifyDocument, readDocument } from './document.js'
 import { pathsFor } from './settings.js'
 import { InputError } from '../shared/errors.js'
-import { readJson, writeJson } from './store.js'
+import { readJsonStrict, writeJson } from './store.js'
 import type { FeedDefinition } from './types.js'
 
 const FEED_TYPE = /(rss|atom|xml)/i
@@ -101,7 +101,7 @@ export function indexFeeds(feeds: FeedDefinition[]): Map<string, FeedDefinition>
 }
 
 export async function readFeeds(root: string): Promise<FeedDefinition[]> {
-  const raw = await readJson<{ feeds?: unknown }>(pathsFor(root).feeds, { feeds: [] })
+  const raw = await readJsonStrict<{ feeds?: unknown }>(pathsFor(root).feeds, { feeds: [] })
   const entries = Array.isArray(raw.feeds) ? raw.feeds as Array<FeedDefinition | null> : []
   const ids = assignFeedIds(entries)
   const feeds: FeedDefinition[] = []

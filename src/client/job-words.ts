@@ -47,8 +47,8 @@ export function jobWords(job: ScheduleJobInfo | undefined, t: Translate): JobWor
     cadence: job.enabled
       ? t(sync ? 'status.autoSyncEvery' : 'status.autoEvery', { n: minutesOf(job) })
       : '',
-    next: job.nextDueAt ? t('status.nextIn', { age: fmtIn(job.nextDueAt) }) : '',
-    last: `${t(sync ? 'status.lastSync' : 'status.lastRefresh')}: ${job.lastRunAt ? fmtTime(job.lastRunAt) : t('status.never')}`,
+    next: job.nextDueAt ? t('status.nextIn', { age: fmtIn(job.nextDueAt, t) }) : '',
+    last: `${t(sync ? 'status.lastSync' : 'status.lastRefresh')}: ${job.lastRunAt ? fmtTime(job.lastRunAt, t) : t('status.never')}`,
     feeds: !sync && last ? t('status.feedCount', { n: detail ? detail.feeds : 0 }) : '',
     // A run that reached no feed is reported as that, not as a page of broken
     // sources: the counts would say "N failed" for a train tunnel.

@@ -4,82 +4,82 @@
 // The toolchain is resolved from this checkout's node_modules, then a DSH
 // checkout's node_modules when the package is built without installing here.
 
-import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import os from "node:os";
-import path from "node:path";
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import os from 'node:os'
+import path from 'node:path'
 
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.dirname(fileURLToPath(import.meta.url))
 // The module-loader envelope registers a client bundle under the package name:
 // that is the id the shell resolves the package's client half by, and every
 // shipped bundle uses it.
-const BUNDLE_ID = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")).name;
-const typecheckOnly = process.argv.includes("--typecheck-only");
+const BUNDLE_ID = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).name
+const typecheckOnly = process.argv.includes('--typecheck-only')
 
 function resolveBin(name) {
   const candidates = [
-    path.join(ROOT, "node_modules", ".bin", name),
-    path.join(process.env.DSH_CHECKOUT || path.join(os.homedir(), "deepseek-harness"), "node_modules", ".bin", name)
-  ];
+    path.join(ROOT, 'node_modules', '.bin', name),
+    path.join(process.env.DSH_CHECKOUT || path.join(os.homedir(), 'deepseek-harness'), 'node_modules', '.bin', name),
+  ]
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
+    if (existsSync(candidate)) return candidate
   }
-  throw new Error("build: cannot find " + name + " (run `pnpm install` here, or set DSH_CHECKOUT)");
+  throw new Error(`build: cannot find ${name} (run \`pnpm install\` here, or set DSH_CHECKOUT)`)
 }
 
 function run(bin, args) {
-  execFileSync(bin, args, { cwd: ROOT, stdio: "inherit" });
+  execFileSync(bin, args, { cwd: ROOT, stdio: 'inherit' })
 }
 
-const tsc = resolveBin("tsc");
-const esbuild = resolveBin("esbuild");
+const tsc = resolveBin('tsc')
+const esbuild = resolveBin('esbuild')
 
 if (!typecheckOnly) {
-  rmSync(path.join(ROOT, "lib"), { recursive: true, force: true });
-  mkdirSync(path.join(ROOT, "lib"), { recursive: true });
+  rmSync(path.join(ROOT, 'lib'), { recursive: true, force: true })
+  mkdirSync(path.join(ROOT, 'lib'), { recursive: true })
 }
 
-run(tsc, ["-p", "tsconfig.host.json"]);
-run(tsc, ["-p", "tsconfig.client.json"]);
+run(tsc, ['-p', 'tsconfig.host.json'])
+run(tsc, ['-p', 'tsconfig.client.json'])
 
 if (typecheckOnly) {
-  console.log("typecheck ok");
-  process.exit(0);
+  console.log('typecheck ok')
+  process.exit(0)
 }
 
 // Markdown is not TypeScript: tsc leaves the skill guide alone, so copy it where
 // the Host half reads it from (`lib/skill/`), and it ships through `files`.
-const skillDir = path.join(ROOT, "src", "skill");
+const skillDir = path.join(ROOT, 'src', 'skill')
 if (existsSync(skillDir)) {
-  mkdirSync(path.join(ROOT, "lib", "skill"), { recursive: true });
+  mkdirSync(path.join(ROOT, 'lib', 'skill'), { recursive: true })
   for (const name of readdirSync(skillDir)) {
-    if (!name.endsWith(".md")) continue;
-    copyFileSync(path.join(skillDir, name), path.join(ROOT, "lib", "skill", name));
+    if (!name.endsWith('.md')) continue
+    copyFileSync(path.join(skillDir, name), path.join(ROOT, 'lib', 'skill', name))
   }
 }
 
-const bundle = path.join(ROOT, "lib", "client.bundle.cjs");
+const bundle = path.join(ROOT, 'lib', 'client.bundle.cjs')
 run(esbuild, [
-  "src/client/main.ts",
-  "--bundle",
-  "--format=cjs",
-  "--platform=browser",
-  "--target=es2022",
-  "--external:react",
-  "--external:react-dom",
-  "--external:react/jsx-runtime",
+  'src/client/main.ts',
+  '--bundle',
+  '--format=cjs',
+  '--platform=browser',
+  '--target=es2022',
+  '--external:react',
+  '--external:react-dom',
+  '--external:react/jsx-runtime',
   // The shell seeds the shared UI atoms into the browser module table, so the
   // bundle requires them by specifier instead of shipping a second copy.
-  "--external:@deepseek-ai/dsh-client-ui-primitives",
+  '--external:@deepseek-ai/dsh-client-ui-primitives',
   // The snapshot-store engine is seeded too; the reader persists its prefs
   // through it instead of carrying its own storage helpers.
-  "--external:@deepseek-ai/dsh-client-store",
-  "--outfile=" + bundle,
-  "--log-level=warning"
-]);
+  '--external:@deepseek-ai/dsh-client-store',
+  `--outfile=${bundle}`,
+  '--log-level=warning',
+])
 
-const code = readFileSync(bundle, "utf8");
+const code = readFileSync(bundle, 'utf8')
 const wrapped = `window.__ModuleLoader__.load({
   id: '${BUNDLE_ID}',
   factory(require) {
@@ -90,8 +90,8 @@ ${code}
       ? module.exports.default
       : module.exports;
   }
-});
-`;
-writeFileSync(path.join(ROOT, "lib", "client.js"), wrapped);
-rmSync(bundle, { force: true });
-console.log("built lib/index.js and lib/client.js");
+})
+`
+writeFileSync(path.join(ROOT, 'lib', 'client.js'), wrapped)
+rmSync(bundle, { force: true })
+console.log('built lib/index.js and lib/client.js')

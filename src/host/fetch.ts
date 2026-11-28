@@ -15,7 +15,7 @@ import type { CustomDeclaration } from './custom.js'
 import type { ParsedItem } from './xml.js'
 import { pathsFor, readRepoConfig } from './settings.js'
 import { assignFeedIds } from './feeds.js'
-import { appendNdjson, ensureDir, listShards, readJson, readNdjson, updateNdjson, writeJson } from './store.js'
+import { appendNdjson, ensureDir, listShards, readJson, readJsonStrict, readNdjson, updateNdjson, writeJson } from './store.js'
 import type { FeedDefinition, FetchFeedOutcome, FetchResult, RepoConfig } from './types.js'
 import type { FeedEntry, Item } from '../shared/types.js'
 import { looksUnreachable, messageOf } from '../shared/errors.js'
@@ -77,7 +77,7 @@ interface RuntimeFeed extends FeedDefinition {
  * @returns the entries in file order.
  */
 async function runtimeEntries(root: string): Promise<RuntimeFeed[]> {
-  const raw = await readJson<{ feeds?: unknown } | null>(pathsFor(root).feeds, null)
+  const raw = await readJsonStrict<{ feeds?: unknown } | null>(pathsFor(root).feeds, null)
   if (!raw || !Array.isArray(raw.feeds)) {
     throw new Error('feeds.json is missing or has no "feeds" array')
   }
@@ -207,7 +207,11 @@ async function fetchRss(feed: FeedDefinition, prev: FeedMeta | undefined, ctx: R
   }
 
   const parsed = parseFeed(res.body)
-  if (parsed.items.length === 0) throw new Error('no items in feed')
+  // A document with a title but no entries is a quiet source (a new blog, or
+  // one whose entries are all past retention), not a broken feed. Only a
+  // document that names itself as nothing is refused, the same rule add-time
+  // discovery uses.
+  if (parsed.items.length === 0 && !parsed.title) throw new Error('no items in feed')
   return {
     items: toItems(feed, parsed.items, ctx.now, ctx.settings.fetch.maxSummaryChars),
     meta: {

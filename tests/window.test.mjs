@@ -25,7 +25,8 @@ if (esbuild === undefined) {
       `--outfile=${bundle}`,
       '--log-level=warning',
     ])
-    const { groupFloorOf, lowerBound, offsetIndex, scrollAfterRebuild, scrollReads, settledAbove, windowOf } = await import(pathToFileURL(bundle).href)
+    const windowModule = await import(pathToFileURL(bundle).href)
+    const { groupFloorOf, lowerBound, offsetIndex, scrollAfterRebuild, scrollReads, settledAbove, windowOf } = windowModule
 
     const row = (id, h = 10) => ({ kind: 'row', key: id, item: { id: id }, h: h })
     const header = (key, h = 10) => ({ kind: 'group', key: `group:${key}`, group: { key: key, label: key, items: [] }, h: h })
@@ -158,7 +159,12 @@ if (esbuild === undefined) {
     ok(tallerTarget === 405, 'a row that got taller keeps the edge inside the row it was in', tallerTarget)
     // The band that follows the rebuilt list covers the viewport: the whole
     // point is that the painted frame is consistent with the rows it draws.
-    for (const [next, top, target] of [[grown, 205, rebuild(grown, 205)], [shrunk, 205, rebuild(shrunk, 205)], [trimmed, 205, rebuild(trimmed, 205)]]) {
+    const cases = [
+      [grown, 205, rebuild(grown, 205)],
+      [shrunk, 205, rebuild(shrunk, 205)],
+      [trimmed, 205, rebuild(trimmed, 205)],
+    ]
+    for (const [next, top, target] of cases) {
       const nextOffsets = offsetIndex(next)
       const band = windowOf({ entries: next, offsets: nextOffsets, groupFloor: groupFloorOf(next), top: target, height: 100, groupBy: 'none' })
       ok(

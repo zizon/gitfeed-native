@@ -24,8 +24,12 @@ export function FeedRail({ state, controller, t, compact, onPick }: FeedRailProp
   // The order over sources is the one the load settled: the sources the reader
   // reads first, the rest by name. It is not recomputed from the read set, so
   // reading a source cannot re-rank the rail under the pointer.
-  const order = useMemo(function () { return railOrderOf(state, t) }, [state.feeds, state.ranks, state.interestOrder, t])
-  const grouped = useMemo(function () { return railGroupingOf(state, order, t) }, [state.items, state.feeds, state.read, order, t])
+  const order = useMemo(function () {
+    return railOrderOf({ feeds: state.feeds, ranks: state.ranks, interestOrder: state.interestOrder }, t)
+  }, [state.feeds, state.ranks, state.interestOrder, t])
+  const grouped = useMemo(function () {
+    return railGroupingOf({ items: state.items, read: state.read, feeds: state.feeds }, order, t)
+  }, [state.items, state.read, state.feeds, order, t])
 
   const hideEmpty = state.hideEmpty === null ? state.reader.hideEmptyFeeds : state.hideEmpty
   const hiding = hideEmpty && state.filter === 'unread'
@@ -148,14 +152,14 @@ function visibleFeeds(entry: RailGroup, counts: Map<string, number>, hiding: boo
 }
 
 /** The rail's order over sources: the one the load settled, not the read set. */
-function railOrderOf(state: ClientState, t: Translate): SourceOrder {
+function railOrderOf(state: Pick<ClientState, 'feeds' | 'ranks' | 'interestOrder'>, t: Translate): SourceOrder {
   const interestOrder = state.interestOrder === null ? true : state.interestOrder
   const scores = interestOrder ? state.ranks : null
   return sourceOrder(state.feeds, scores, t('feed.uncategorized'))
 }
 
 /** The unread counts, the total, and the folder groups the rail draws. */
-function railGroupingOf(state: ClientState, order: SourceOrder, t: Translate): {
+function railGroupingOf(state: Pick<ClientState, 'items' | 'read' | 'feeds'>, order: SourceOrder, t: Translate): {
   counts: Map<string, number>
   total: number
   groups: RailGroup[]

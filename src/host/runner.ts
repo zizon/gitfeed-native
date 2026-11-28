@@ -573,11 +573,14 @@ function nudge(record: RunnerRecord, id: string, delayMs: number, capMs: number)
   if (state.last && !state.last.ok) return
   const now = record.clock()
   if (!runtime.debounceSince) runtime.debounceSince = now
-  // A deadline, not a live debouncer: the burst cap is a property of the job's
-  // stored state, so a reload in the middle of a burst still syncs.
+  // A deadline, not a live debouncer: the deadline is written through the same
+  // queue as every other schedule change, so a reload in the middle of a burst
+  // does not fall back to the one from before it. The burst's start is in
+  // memory, so a reload restarts the cap window.
   const limit = runtime.debounceSince + Math.max(0, capMs)
   state.nextAt = Math.max(now + MIN_RERUN_MS, Math.min(now + Math.max(0, delayMs), limit))
   arm(record, runtime)
+  void persist(record)
 }
 
 function touch(record: RunnerRecord): void {

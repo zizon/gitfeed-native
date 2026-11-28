@@ -9,17 +9,15 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { esbuildBin, finish, ok, repoRoot, skip } from './harness.mjs'
+import { domModules, esbuildBin, finish, ok, repoRoot, skip } from './harness.mjs'
 
 const esbuild = esbuildBin()
-const checkout = process.env.DSH_CHECKOUT || path.join(os.homedir(), 'deepseek-harness')
-const reactDir = path.join(checkout, 'node_modules', '.pnpm', 'react@18.3.1', 'node_modules', 'react')
-const domDir = path.join(checkout, 'node_modules', '.pnpm', 'react-dom@18.3.1_react@18.3.1', 'node_modules', 'react-dom')
-const jsdomEntry = path.join(checkout, 'node_modules', 'jsdom', 'lib', 'api.js')
+const dom = domModules()
 
-if (esbuild === undefined || !existsSync(reactDir) || !existsSync(domDir) || !existsSync(jsdomEntry)) {
+if (esbuild === undefined || dom === null) {
   skip('the visible window in a DOM', 'no react-dom and jsdom to render the component with')
 } else {
+  const { reactDir, domDir, jsdomEntry } = dom
   const out = mkdtempSync(path.join(os.tmpdir(), 'gitfeed-list-dom-'))
   const stub = path.join(out, 'primitives.mjs')
   const bundle = path.join(out, 'list.mjs')
@@ -37,19 +35,19 @@ if (esbuild === undefined || !existsSync(reactDir) || !existsSync(domDir) || !ex
       "const button = (props) => React.createElement('button', {",
       "  type: 'button', className: props.className, disabled: props.disabled,",
       "  title: props.title, 'aria-label': props['aria-label'], onClick: props.onClick,",
-      "}, props.children)",
-      "export const Button = button",
+      '}, props.children)',
+      'export const Button = button',
       "export const Input = (props) => React.createElement('input', {",
-      "  className: props.className, type: props.type, value: props.value,",
-      "  placeholder: props.placeholder, onChange: props.onChange, disabled: props.disabled,",
+      '  className: props.className, type: props.type, value: props.value,',
+      '  placeholder: props.placeholder, onChange: props.onChange, disabled: props.disabled,',
       "  'aria-label': props['aria-label'], autoComplete: props.autoComplete,",
-      "})",
-      "export const MenuItemButton = button",
-      "export const Menu = (props) => props.open",
+      '})',
+      'export const MenuItemButton = button',
+      'export const Menu = (props) => props.open',
       "  ? React.createElement('div', { className: props.className }, props.children)",
-      "  : (props.anchor || null)",
+      '  : (props.anchor || null)',
       "export const MenuSurface = (props) => React.createElement('div', { className: props.className }, props.children)",
-      "export const Tooltip = (props) => React.createElement(React.Fragment, null, props.children)",
+      'export const Tooltip = (props) => React.createElement(React.Fragment, null, props.children)',
       "const glyph = (name) => () => React.createElement('svg', { 'data-glyph': name })",
       "export const IconChevronDownOutlineRegular = glyph('down')",
       "export const IconChevronRightOutlineRegular = glyph('right')",
@@ -58,11 +56,12 @@ if (esbuild === undefined || !existsSync(reactDir) || !existsSync(domDir) || !ex
       "export const IconCloseOutlineRegular = glyph('close')",
       "export const IconWarningOutlineRegular = glyph('warning')",
       "export const IconPanelLeftOutlineRegular = glyph('panel-left')",
+      'export function isBehindModal() { return false }',
       "export const IconUploadOutlineRegular = glyph('upload')",
       "export const IconDownloadOutlineRegular = glyph('download')",
-      "export const Modal = (props) => props.open",
+      'export const Modal = (props) => props.open',
       "  ? React.createElement('div', { className: props.className, role: 'dialog' }, props.children, props.footer)",
-      "  : null",
+      '  : null',
       "export function fileSizeText(bytes) { return bytes + 'B' }",
       '',
     ].join('\n'))
