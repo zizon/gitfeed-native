@@ -17,12 +17,14 @@ jobs:
   gates:
     runs-on: ubuntu-latest
     strategy:
-      # The floor the package declares — the same range the Harness requires,
-      # because a bundle only ever runs inside it — and the latest 24.
+      # The floor the package declares and the newest major the range allows —
+      # the same range the Harness requires, because a bundle only ever runs
+      # inside it. The latest 24 patch added little over the floor; the upper
+      # half of the range was the untested end.
       # `fail-fast: false` so a failure reports both.
       fail-fast: false
       matrix:
-        node: ['24.22.3', 24]
+        node: ['24.22.3', 26]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
