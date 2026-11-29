@@ -1,6 +1,6 @@
 /** Reader glyphs that the shared atom set does not carry, plus the folder chevron. */
 
-import { IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronRightOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { IconProps } from './types.js'
 
 export function IconRss({ size }: IconProps) {

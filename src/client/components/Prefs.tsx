@@ -1,7 +1,7 @@
 /** The display-preference panel: three switches and the grouping chips. */
 
 import type { ReactNode } from '../react.js'
-import { Pill, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Pill, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientState, Controller } from '../types.js'
 import type { Translate } from '../locales.js'
 

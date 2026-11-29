@@ -78,7 +78,7 @@ const TRIM_AT = 24
 
 /** The refs the scroll bookkeeping lives on; they outlive every render. */
 interface ViewportRefs {
-  viewportRef: RefObject<HTMLDivElement>
+  viewportRef: RefObject<HTMLDivElement | null>
   /** The scroll offset as the DOM has it — a render cannot read the element. */
   topRef: { current: number }
   /** Where the list was last drawn from, so a rebuild can put the edge back. */
@@ -308,7 +308,7 @@ function scrollNow(
 
 /** Keep the viewport height in state, so the end screen is exactly one of them. */
 function watchViewport(
-  viewportRef: RefObject<HTMLDivElement>,
+  viewportRef: RefObject<HTMLDivElement | null>,
   setViewportH: (update: (current: number) => number) => void,
 ): () => void {
   const el = viewportRef.current
@@ -465,7 +465,7 @@ function useListViewport(input: {
   listLen: number
   scopeKey: string
 }): {
-  viewportRef: RefObject<HTMLDivElement>
+  viewportRef: RefObject<HTMLDivElement | null>
   top: number
   viewportH: number
   band: ReturnType<typeof windowOf>

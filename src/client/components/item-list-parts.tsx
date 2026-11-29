@@ -7,7 +7,7 @@ import {
   IconChevronDownOutlineRegular,
   Menu,
   MenuItemButton,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { folderNames } from '../derive.js'
 import type { Entry, GroupEntry } from '../derive.js'
 import type { ClientState, Controller, MarkCounts, MarkScope } from '../types.js'
@@ -523,7 +523,7 @@ export function ListBody({
   paneClass: string
   header: ReactNode
   markBar: ReactNode
-  viewportRef: RefObject<HTMLDivElement>
+  viewportRef: RefObject<HTMLDivElement | null>
   onScroll: (event: { currentTarget: HTMLDivElement }) => void
   lead: number
   trail: number

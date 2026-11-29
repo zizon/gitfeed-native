@@ -7,7 +7,7 @@ import {
   IconEllipsisOutlineRegular,
   IconRefreshOutlineRegular,
   MenuSurface,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Chevron } from '../icons.js'
 import { DEFAULT_LIST, LIST_MAX, LIST_MIN } from '../constants.js'
 import { useElementWidth, useKeyboard, useMount, useOutsideClose } from '../hooks.js'

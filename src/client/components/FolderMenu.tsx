@@ -9,8 +9,8 @@
  */
 
 import { useState } from 'react'
-import { IconPlusOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconPlusOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ReactNode } from '../react.js'
 import type { Translate } from '../locales.js'
 

@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useRef, useState } from '../react.js'
-import { IconSearchOutlineRegular, Input, Pill } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconSearchOutlineRegular, Input, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientState, Controller } from '../types.js'
 import type { Translate } from '../locales.js'
 
@@ -43,7 +43,7 @@ export function SearchBox({ controller, t, value, inputRef, compact }: {
   controller: Controller
   t: Translate
   value: string
-  inputRef: React.RefObject<HTMLInputElement>
+  inputRef: React.RefObject<HTMLInputElement | null>
   compact?: boolean
 }) {
   const [text, setText] = useState(value)

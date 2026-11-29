@@ -128,11 +128,14 @@ double-click it to reset. The width is stored with the main page's list width.
 The package needs the Node range the Harness itself runs on —
 `^24.22.3 || >=26.13.1` — which is the one `engines` declares.
 
-It is developed and tested against the Harness release the development checkout
-runs. The package deliberately declares no `engines.dsh` floor: the stream
-admission supports both the pre-0.2.2 generation (Connection's browser check)
-and the newer one (the web server authenticates before the handler), so a hard
-range would refuse Harnesses the code already works with.
+The package declares `engines.dsh: ^0.2.3-alpha.3`, copied from the running
+Harness. That release is the floor because the Client runs on the React 19 the
+shell provides and the shared UI packages (`ui-primitives`, `ui-slots`,
+`ui-dockkit`) load as immediate plugin rows. The Host still adapts to older
+admission APIs at request time, but the Client's React 19 requirement is the
+binding one. A Harness older than that floor keeps working with the previous
+`3.9.x` line; the plugin manager refuses this one there instead of loading a
+Client the Host cannot answer.
 
 Harness installs the bundle the same way it installs any external plugin:
 `plugin_manager` with a package spec, or **Plugins → Add source** in the Web UI.
@@ -236,8 +239,10 @@ Either way the data root is untouched.
 
 ### Harness compatibility
 
-The plugin runs inside the user's Harness, and the two move separately. Where
-the plugin has to ask the Harness a question at request time, it asks what the
+The plugin runs inside the user's Harness, and the two move separately.
+`engines.dsh` is `^0.2.3-alpha.3`: the Web client moved to React 19 and the
+shared UI packages became immediately loaded rows in that release, so an older
+Harness cannot render the reader. Inside that floor the plugin asks what the
 running generation actually offers instead of assuming one release's shape:
 
 - **Stream admission.** Before Harness 0.2.2, a route admitted its own request

@@ -1,6 +1,6 @@
 /** The one transient banner: the shared Toast, with the mark undo as its action. */
 
-import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Controller, Toast as ToastState } from '../types.js'
 import type { Translate } from '../locales.js'
 

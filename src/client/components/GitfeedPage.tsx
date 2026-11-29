@@ -12,7 +12,7 @@ import {
   MenuSurface,
   Tooltip,
   focusWithoutRing,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DEFAULT_LIST, DEFAULT_RAIL, LIST_MAX, LIST_MIN, RAIL_MAX, RAIL_MIN } from '../constants.js'
 import { useKeyboard, useMount, useOutsideClose } from '../hooks.js'
 import type { ClientState, Controller, GitfeedPageProps } from '../types.js'
@@ -40,7 +40,7 @@ function SourcePane({ state, controller, t, foldSettled, spineRef, onResizeStart
   controller: Controller
   t: Translate
   foldSettled: boolean
-  spineRef: RefObject<HTMLDivElement>
+  spineRef: RefObject<HTMLDivElement | null>
   onResizeStart: (event: React.PointerEvent<HTMLDivElement>) => void
 }) {
   return (
@@ -89,7 +89,7 @@ function PageBody({ state, controller, t, foldSettled, spineRef, startResize }: 
   controller: Controller
   t: Translate
   foldSettled: boolean
-  spineRef: RefObject<HTMLDivElement>
+  spineRef: RefObject<HTMLDivElement | null>
   startResize: (which: 'rail' | 'list') => (event: React.PointerEvent) => void
 }) {
   return (
@@ -135,7 +135,7 @@ function PageBody({ state, controller, t, foldSettled, spineRef, startResize }: 
  * pane opens. The pressed control left the DOM with the content, so focus
  * follows it to the spine's toggle; a reader who was elsewhere keeps their place.
  */
-function useFold(state: ClientState, spineRef: RefObject<HTMLDivElement>): boolean {
+function useFold(state: ClientState, spineRef: RefObject<HTMLDivElement | null>): boolean {
   const [foldSettled, setFoldSettled] = useState(state.railHidden)
 
   useEffect(function () {
@@ -159,7 +159,7 @@ function useFold(state: ClientState, spineRef: RefObject<HTMLDivElement>): boole
 
 /** A pointer drag on one splitter, clamped to what the two panes may take. */
 function usePaneResize(
-  state: ClientState, controller: Controller, rootRef: RefObject<HTMLDivElement>,
+  state: ClientState, controller: Controller, rootRef: RefObject<HTMLDivElement | null>,
 ): { dragging: boolean; startResize: (which: 'rail' | 'list') => (event: React.PointerEvent) => void } {
   /** A rail drag writes widths at pointer cadence; the pane must not ease them. */
   const [dragging, setDragging] = useState(false)
@@ -219,8 +219,8 @@ function PageToolbar({ state, controller, t, searchRef, prefsRef, prefsOpen, onP
   state: ClientState
   controller: Controller
   t: Translate
-  searchRef: RefObject<HTMLInputElement>
-  prefsRef: RefObject<HTMLDivElement>
+  searchRef: RefObject<HTMLInputElement | null>
+  prefsRef: RefObject<HTMLDivElement | null>
   prefsOpen: boolean
   onPrefsToggle: () => void
   fetchTip: string

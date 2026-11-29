@@ -5,7 +5,7 @@
  */
 
 import type { ReactNode, ReactMouseEvent } from '../react.js'
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 export function IconButton({ icon, label, onClick, disabled, active, small, spin, expanded, hasPopup, danger, tabIndex, className }: {
   icon: ReactNode

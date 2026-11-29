@@ -15,7 +15,7 @@ import {
   IconWarningOutlineRegular,
   Modal,
   fileSizeText,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientState, Controller } from '../types.js'
 import type { Translate } from '../locales.js'
 

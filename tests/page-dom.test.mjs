@@ -93,7 +93,7 @@ if (esbuild === undefined || dom === null) {
       '--external:react',
       '--external:react/jsx-runtime',
       '--external:react-dom',
-      `--alias:@deepseek-ai/dsh-client-ui-primitives=${stub}`,
+      `--alias:@deepseek-ai/dsh-client-ui-primitives/client=${stub}`,
       `--outfile=${bundle}`,
       '--log-level=warning',
     ])
@@ -115,11 +115,13 @@ if (esbuild === undefined || dom === null) {
     }
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-    const React = (await import(pathToFileURL(path.join(reactDir, 'index.js')).href)).default
+    const reactModule = await import(pathToFileURL(path.join(reactDir, 'index.js')).href)
+    const React = reactModule.default
+    const act = reactModule.act
     const domClient = await import(pathToFileURL(path.join(domDir, 'client.js')).href)
-    const testUtils = await import(pathToFileURL(path.join(domDir, 'test-utils.js')).href)
+
     const createRoot = domClient.createRoot || domClient.default.createRoot
-    const act = testUtils.act || testUtils.default.act
+
     const { GitfeedPage } = await import(pathToFileURL(bundle).href)
 
     const t = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key)

@@ -8,7 +8,7 @@ import {
   IconUploadOutlineRegular,
   IconWarningOutlineRegular,
   Input,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Chevron, IconFolder } from '../icons.js'
 import { FolderMenu } from './FolderMenu.js'
 import type { MoveForm } from './FeedRail.js'

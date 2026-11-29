@@ -1,6 +1,6 @@
 /** React hooks and the one-keyboard-owner arbitration for multiple surfaces. */
 
-import { isBehindModal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { isBehindModal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useLayoutEffect, useRef, useState } from './react.js'
 import type { RefObject } from './react.js'
 import type { Controller } from './types.js'
@@ -16,7 +16,7 @@ export function useMount(controller: Controller): void {
   }, [controller])
 }
 
-export function useElementWidth(ref: RefObject<HTMLElement>): number {
+export function useElementWidth(ref: RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0)
   // Measure before the first paint: a 0 width renders the rail in its narrow
   // layout for one frame and then flips to the wide one, which reads as a jump.
@@ -38,7 +38,7 @@ export function useElementWidth(ref: RefObject<HTMLElement>): number {
 }
 
 export function useOutsideClose(
-  ref: RefObject<HTMLElement>,
+  ref: RefObject<HTMLElement | null>,
   active: boolean,
   onClose: () => void,
 ): void {
@@ -65,8 +65,8 @@ export function useOutsideClose(
 
 export function useKeyboard(
   controller: Controller,
-  searchRef: RefObject<HTMLInputElement>,
-  rootRef: RefObject<HTMLElement>,
+  searchRef: RefObject<HTMLInputElement | null>,
+  rootRef: RefObject<HTMLElement | null>,
   enabled?: boolean,
 ): void {
   const idRef = useRef<string | null>(null)

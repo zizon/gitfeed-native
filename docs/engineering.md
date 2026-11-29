@@ -97,13 +97,13 @@ directory: `node -e "console.log(require.resolve('@zizon/gitfeed-native'))"`
 should print the checkout's `lib/index.js`.
 
 The build uses `tsc` for the ESM Host tree and `esbuild` for the Client bundle,
-both from `node_modules`. The Client resolves `react`,
-`@deepseek-ai/dsh-client-ui-primitives`, and `@deepseek-ai/dsh-client-store`
-from the Harness platform module table (all stay external in the bundle) and
-writes its own CSS against the documented `--dsw-*` tokens. The two
-`@deepseek-ai` client packages are devDependencies pinned to the shell's
-version, so the Client is typechecked against their real declarations instead
-of a handwritten mirror.
+both from `node_modules`. The Client resolves `react` (19),
+`@deepseek-ai/dsh-client-ui-primitives/client`, and
+`@deepseek-ai/dsh-client-store` from the Harness platform module table (all
+stay external in the bundle) and writes its own CSS against the documented
+`--dsw-*` tokens. The platform packages and the React types are
+devDependencies pinned to the shell's version, so the Client is typechecked
+against their real declarations instead of a handwritten mirror.
 
 ### Quality gates
 
@@ -191,12 +191,14 @@ a file that outgrows it splits along the seams the steps already have.
 
 ## Harness compatibility
 
-The package declares no `engines.dsh`: the Host and Client code is tested
-against the Harness checkout the build is developed against, and the admission
-path handles both the pre-0.2.2 generation (Connection's `requestRejection`)
-and the newer one (the web server authenticates before the handler). A hard
-range would therefore be narrower than the code; declare one only once a
-minimum Harness is a product decision.
+The package declares `engines.dsh: ^0.2.3-alpha.3`, copied from the running
+Harness. That release moved the Web client to React 19 and turned `ui-slots`,
+`ui-primitives`, and `ui-dockkit` into immediately loaded plugin rows, so it
+is the first release the Client can run on: React 18 would not render its
+elements, and the dynamic rows answer the bundle's module requests. The Host
+admission path still handles the pre-0.2.2 generation (Connection's
+`requestRejection`) and the newer one (the web server authenticates before the
+handler); the React floor, not admission, is the binding constraint.
 
 ## Release
 

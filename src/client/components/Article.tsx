@@ -6,7 +6,7 @@ import {
   IconChevronRightOutlineRegular,
   IconCloseOutlineRegular,
   IconRightUpOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ArticleProps, ClientState, Controller } from '../types.js'
 import type { Translate } from '../locales.js'
 import type { Feed } from '../../shared/types.js'
