@@ -212,6 +212,12 @@ if (esbuild === undefined) {
     ok(settledAbove(flat, 16, new Set()).length === 0, 'an unread list settles nothing')
     ok(settledAbove(flat, 500, read).length === 4, 'a scroll past the end settles every read row above it')
     ok(settledAbove(grouped, 40, new Set(['a29', 'b0'])).join(',') === 'a29,b0', 'section headers are not rows to settle')
+    // The row the open article hangs off is above the band while the piece is
+    // read, and releasing it would take the article out of the list with it.
+    ok(settledAbove(flat, 16, read, 'r1').join(',') === 'r0,r5',
+      'the held row is never settled, whatever its read state', settledAbove(flat, 16, read, 'r1'))
+    ok(settledAbove(flat, 16, read, null).join(',') === 'r0,r1,r5',
+      'and nothing else is held with no article open', settledAbove(flat, 16, read, null))
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

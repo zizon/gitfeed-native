@@ -2,8 +2,10 @@
 // its own header folds it and the rows take the width. jsdom has no layout, so
 // what this holds is the structure the geometry follows — folded, the rail and
 // its splitter are gone and a spine carries the way back — and that the control
-// is in the pane, not the page bar. The preference that remembers the choice is
-// covered by the controller and prefs-store suites.
+// is in the pane, not the page bar. The Sidebar tab is the same reader with less
+// room, so its column is checked here too: the list's band over the article, the
+// same divider, and no wide split left. The preference that remembers the choice
+// is covered by the controller and prefs-store suites.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -159,7 +161,7 @@ if (esbuild === undefined || dom === null) {
 
     const t = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key)
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    const calls = { railHidden: [], widths: [], feeds: 0, actions: [], toggles: 0, escapes: 0, filters: [], folders: [] }
+    const calls = { railHidden: [], sizes: [], feeds: 0, actions: [], toggles: 0, escapes: 0, filters: [], folders: [], closes: 0 }
 
     // The command surface the page and its panes reach for. Only what they
     // call while a page with no rows is on screen, plus the toggle under test.
@@ -168,11 +170,11 @@ if (esbuild === undefined || dom === null) {
         get() { return state },
         subscribe() { return function () {} },
         reader: { getSnapshot() { return state }, subscribe() { return function () {} } },
-        getList() { return [] },
+        getList() { return state.items },
         reconnect() {},
         mark() { return Promise.resolve() },
         select() {},
-        closeArticle() {},
+        closeArticle() { calls.closes += 1 },
         selectFeed() { calls.feeds += 1 },
         setFilter(next) { calls.filters.push(next) },
         setQuery() {},
@@ -202,7 +204,7 @@ if (esbuild === undefined || dom === null) {
         setInterestOrder() {},
         digest() { return '' },
         setFolderOpen(name, next) { calls.folders.push([name, next]) },
-        setWidths(patch) { calls.widths.push(patch) },
+        setPaneSizes(patch) { calls.sizes.push(patch) },
         setRailHidden(hidden) { calls.railHidden.push(hidden) },
         addFeed() { return Promise.resolve(true) },
         removeFeed() { return Promise.resolve(true) },
@@ -226,7 +228,7 @@ if (esbuild === undefined || dom === null) {
       git: null, schedule: [], version: null, repo: '/tmp/gitfeed', allowGit: false,
       filter: 'unread', query: '', searchIds: null, feedId: null, current: null,
       groupBy: 'none', hideEmpty: null, markOnScroll: null, showDigest: null,
-      interestOrder: null, folderOpen: {}, railW: 220, listW: 430, railHidden: false,
+      interestOrder: null, folderOpen: {}, railW: 220, listH: 340, railHidden: false,
       listEpoch: 1, busy: {}, toast: null,
     }
     let state = base
@@ -364,6 +366,23 @@ if (esbuild === undefined || dom === null) {
     await press('m')
     ok(calls.toggles === 2, 'and the list answers again once it closes', calls.toggles)
 
+    // The settings panel is not modal — the list behind it still answers the
+    // pointer — but the letters belong to the controls it focused, not to the
+    // rows the reader cannot see it acting on.
+    await act(async function () { prefsButton.focus() })
+    await act(async function () {
+      prefsButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(container.querySelector('.gf-prefs') !== null, 'the display panel is open again')
+    const panelButton = container.querySelector('.gf-prefs button, .gf-prefs input')
+    ok(panelButton !== null && document.activeElement === panelButton, 'with its first control focused',
+      document.activeElement && document.activeElement.tagName)
+    await press('m')
+    ok(calls.toggles === 2, 'a letter there is not the reader marking the list behind it', calls.toggles)
+    await act(async function () {
+      prefsButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+
     // The page's filter row is the app's tablist, and the list is the panel it
     // names: one selected tab, one tab stop, and a panel that answers it.
     const tablist = container.querySelector('[role="tablist"]')
@@ -440,6 +459,61 @@ if (esbuild === undefined || dom === null) {
       items: [item], byId: new Map([[item.id, item]]), current: item.id,
     })
     await render()
+    // The article opens in the list's own flow, under the row it belongs to:
+    // one scroller, so reading carries on past it into the rows below.
+    const scroller = container.querySelector('.gf-scroll')
+    const activeRow = scroller === null ? null : scroller.querySelector('.gf-row.active')
+    const article = scroller === null ? null : scroller.querySelector('.gf-article')
+    ok(activeRow !== null, 'the row the article was opened from is marked as the open one')
+    ok(article !== null, 'the article is drawn inside the list, not as a pane beside it')
+    ok(
+      scroller !== null && article !== null && activeRow !== null
+      && [...scroller.children].indexOf(activeRow) < [...scroller.children].indexOf(article.parentElement),
+      'and it follows that row in the scroll, with the rows still under it',
+    )
+    ok(container.querySelector('.gf-splitter.h') === null && container.querySelector('.gf-articlepane') === null,
+      'so the list keeps the whole column: no divider, no article pane')
+    // The article is under the list, so its own control is the way out of it —
+    // and the end of the piece carries one too, so closing never means
+    // scrolling back to the bar it opened under.
+    const closeArticle = container.querySelector('.gf-article-actions button[aria-label="action.close"]')
+    ok(closeArticle !== null, 'the open article carries its close control')
+    // One bar, not a copy at each end: it pins to the top of the scroll while
+    // the piece is read and is handed to the foot once the end is in view.
+    const bars = container.querySelectorAll('.gf-article [class*="gf-article-bar"]')
+    ok(bars.length === 1, 'the article draws its bar once, not once per end', bars.length)
+    const articlePane = container.querySelector('.gf-listpane')
+    ok(articlePane !== null && articlePane.hasAttribute('data-article-open'),
+      'and the list says an article holds the top edge, so its section heads stop sticking')
+    const bar = bars[0]
+    ok(
+      bar.querySelector('.gf-article-meta') !== null
+      && bar.querySelector('button[aria-label="action.close"]') !== null,
+      'with the source and the actions on it, the close included',
+    )
+    await act(async function () {
+      closeArticle.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(calls.closes === 1, 'which asks the reader to close it, leaving the rows where they were', calls.closes)
+
+    // An article whose row left the list is not drawn, and the list stops
+    // behaving as if one were: the section heads key off the drawn entry, not
+    // off the selection that outlived it.
+    state = Object.assign({}, base, {
+      items: [], byId: new Map([[item.id, item]]), current: item.id, feeds: [feed],
+      feedMap: new Map([[feed.id, feed]]), hideEmpty: false,
+    })
+    await render()
+    ok(container.querySelector('.gf-article') === null, 'a selection whose row is gone draws no article')
+    const gonePane = container.querySelector('.gf-listpane')
+    ok(gonePane !== null && !gonePane.hasAttribute('data-article-open'),
+      'and the list does not claim an article holds its top edge')
+
+    // Back to the item in the list, for the body assertions below.
+    state = Object.assign({}, base, {
+      items: [item], byId: new Map([[item.id, item]]), current: item.id,
+    })
+    await render()
     const image = container.querySelector('.gf-article-body img')
     ok(image !== null, 'the article body renders the feed image')
     await act(async function () {
@@ -474,6 +548,83 @@ if (esbuild === undefined || dom === null) {
       'and the control says so while it holds')
 
     await act(async function () { root.unmount() })
+
+    // --- the Sidebar tab's reader is the same list ---
+    // The tab beside a session has less room, and draws the same reader: the
+    // article sits in the list's flow under its row. The split and the overlay
+    // it replaced are gone, so nothing here may come back.
+    const railBundle = path.join(out, 'rail.mjs')
+    execFileSync(esbuild, [
+      path.join(repoRoot, 'src', 'client', 'components', 'GitfeedRail.tsx'),
+      '--bundle',
+      '--format=esm',
+      '--platform=node',
+      '--jsx=automatic',
+      '--external:react',
+      '--external:react/jsx-runtime',
+      '--external:react-dom',
+      `--alias:@deepseek-ai/dsh-client-ui-primitives/client=${stub}`,
+      `--outfile=${railBundle}`,
+      '--log-level=warning',
+    ])
+    const { GitfeedRail } = await import(pathToFileURL(railBundle).href)
+    const railHost = document.createElement('div')
+    container.appendChild(railHost)
+    const railRoot = createRoot(railHost)
+    const railState = Object.assign({}, base, {
+      items: [item], byId: new Map([[item.id, item]]), current: item.id,
+    })
+    await act(async function () {
+      railRoot.render(React.createElement(GitfeedRail, {
+        controller: page, t: t, useReader: function (selector) { return selector(railState) },
+      }))
+    })
+    const railScroll = railHost.querySelector('.gf-scroll')
+    const railArticle = railScroll === null ? null : railScroll.querySelector('.gf-article')
+    ok(railArticle !== null, 'the Sidebar reader draws the article in its list too')
+    ok(railHost.querySelector('.gf-splitter') === null && railHost.querySelector('.gf-rail-article') === null,
+      'with no divider and no article pane of its own')
+    const railActive = railScroll === null ? null : railScroll.querySelector('.gf-row.active')
+    ok(railActive !== null && [...railScroll.children].indexOf(railActive) < [...railScroll.children].indexOf(railArticle.parentElement),
+      'and it follows the row it was opened from, keeping the rows below in the scroll')
+    const railClose = railHost.querySelector('.gf-article-actions button[aria-label="action.close"]')
+    ok(railClose !== null, 'the article under the row carries its own close control')
+    const beforeRailClose = calls.closes
+    await act(async function () {
+      railClose.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(calls.closes === beforeRailClose + 1, 'which asks the reader to close it', calls.closes)
+    railState.current = null
+    await act(async function () {
+      railRoot.render(React.createElement(GitfeedRail, {
+        controller: page, t: t, useReader: function (selector) { return selector(railState) },
+      }))
+    })
+    ok(railHost.querySelector('.gf-article') === null, 'and with nothing open the list is only rows')
+
+    // The ⋯ is a toggle: pressing it while the panel is open closes it. A press
+    // that the outside-close handler reads as "outside" would close it on the
+    // way down and let the click open it again.
+    const more = railHost.querySelector('button[aria-label="action.more"]')
+    ok(more !== null, 'the rail bar carries the panel trigger')
+    async function tap(target) {
+      await act(async function () {
+        target.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }))
+        target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+      })
+    }
+    await tap(more)
+    ok(railHost.querySelector('.gf-rail-menu') !== null, 'pressing it opens the panel')
+    await tap(more)
+    ok(railHost.querySelector('.gf-rail-menu') === null, 'and pressing it again closes it')
+    await tap(more)
+    const panel = railHost.querySelector('.gf-rail-menu')
+    ok(panel !== null, 'opened once more')
+    await act(async function () {
+      railHost.querySelector('.gf-scroll').dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }))
+    })
+    ok(railHost.querySelector('.gf-rail-menu') === null, 'while a press anywhere else still closes it')
+    await act(async function () { railRoot.unmount() })
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

@@ -75,6 +75,23 @@ try {
   const afterWrite = await service.search('tide table')
   ok(afterWrite.ids.sort().join() === 'row-long,row-new', 'a newly written row is found without a restart', afterWrite.ids)
 
+  // A body rewritten in place is searchable by the words it gained: the index
+  // is keyed on the row's own text, not on the id merely being present.
+  appendItem(`${root}/data/items`, {
+    id: 'row-short',
+    feed: 'feed-b',
+    title: 'Weather',
+    link: 'https://example.com/weather',
+    date: '2026-11-01T10:00:00.000Z',
+    author: '',
+    summary: '<p>about the weather, and a deep tide table lives in the repaired body now</p>',
+  })
+  const reparsed = await service.search('tide table')
+  ok(reparsed.ids.includes('row-short'),
+    'a repaired body is found by the words it gained', reparsed.ids)
+  const fresh = await service.search('repaired body')
+  ok(fresh.ids.join() === 'row-short', 'and only that row answers its new text', fresh.ids)
+
   // The body of a row whose wire form was cut, and the route an article uses.
   const whole = await service.itemBody('row-long')
   ok(whole !== null && whole.summary === longBody, 'the Host still holds the whole body', whole && whole.summary.length)

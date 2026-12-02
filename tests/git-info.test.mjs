@@ -5,9 +5,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { finish, lib, ok } from './harness.mjs'
+import { finish, lib, nodeTimers, ok } from './harness.mjs'
 
 const { parseStatusV2, readGitInfo } = await import(lib('host', 'git.js'))
+const { createGitfeed } = await import(lib('host', 'service.js'))
+const quiet = { info() {}, warn() {}, error() {} }
 
 // --- the porcelain v2 shapes, without a repository ---
 {
@@ -56,6 +58,47 @@ try {
   writeFileSync(path.join(root, 'data', 'read.ndjson'), '{"id":"b"}\n')
   const dirty = await readGitInfo(root)
   ok(dirty.dirty === true, 'a write to the data root shows as dirty', dirty)
+
+  // --- a mark corrects the cached facts instead of waiting for a re-read ---
+  // The sync job chooses between committing and pulling from these facts. A mark
+  // that left a cached `dirty: false` standing made the run it armed pull
+  // instead of committing the marks it was armed for.
+  {
+    const svcRoot = mkdtempSync(path.join(os.tmpdir(), 'gitfeed-mark-'))
+    try {
+      git(svcRoot, ['init', '-q', '-b', 'main'])
+      git(svcRoot, ['config', 'user.email', 'test@example.invalid'])
+      git(svcRoot, ['config', 'user.name', 'Test'])
+      mkdirSync(path.join(svcRoot, 'data', 'items'), { recursive: true })
+      writeFileSync(path.join(svcRoot, '.gitignore'), '.local/\n')
+      writeFileSync(path.join(svcRoot, 'data', 'read.ndjson'), '')
+      writeFileSync(path.join(svcRoot, 'data', 'starred.ndjson'), '')
+      writeFileSync(path.join(svcRoot, 'feeds.json'), '{"feeds":[]}\n')
+      git(svcRoot, ['add', '-A'])
+      git(svcRoot, ['commit', '-qm', 'seed'])
+      const service = createGitfeed({
+        root: svcRoot,
+        logger: quiet,
+        timers: nodeTimers(),
+        allowGit: true,
+        refreshMinutes: 0,
+        syncMinutes: 0,
+      })
+      try {
+        const fresh = await service.getState()
+        ok(fresh.git !== null && fresh.git.dirty === false,
+          'a fresh commit reports a clean worktree', fresh.git)
+        await service.mark(['row-x'], true)
+        const afterMark = await service.getState()
+        ok(afterMark.git !== null && afterMark.git.dirty === true,
+          'and a mark reports the worktree dirty without re-reading git', afterMark.git)
+      } finally {
+        service.dispose()
+      }
+    } finally {
+      rmSync(svcRoot, { recursive: true, force: true })
+    }
+  }
 
   const none = await readGitInfo(plain)
   ok(none.repo === false && typeof none.error === 'string', 'a directory that is not a repository says so', none)

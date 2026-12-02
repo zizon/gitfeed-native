@@ -88,12 +88,16 @@ if (esbuild === undefined) {
     )
     ok(ids(listOf(view({ feedId: 'feed-a' }))) === 'a1,a2', 'a selected source scopes the list')
     ok(
-      ids(listOf(view({ query: '  TIDES  ', searchIds: new Set(['a1', 'b1']) }))) === 'a1,b1',
+      ids(listOf(view({ query: '  TIDES  ', searchIds: { query: 'TIDES', ids: new Set(['a1', 'b1']) } }))) === 'a1,b1',
       'search trims, lowercases, and matches the row text',
     )
-    ok(ids(listOf(view({ query: 'nosuchword', searchIds: new Set() }))).length === 0, 'a query with no match lists nothing')
     ok(
-      ids(listOf(view({ query: 'beta', feedId: 'feed-a', searchIds: new Set(['b1', 'b2']) }))) === '',
+      ids(listOf(view({ query: 'beta', searchIds: { query: 'TIDES', ids: new Set(['a1', 'b1']) } }))).length === 0,
+      'an answer filed for another query matches nothing until its own answer lands',
+    )
+    ok(ids(listOf(view({ query: 'nosuchword', searchIds: { query: 'nosuchword', ids: new Set() } }))).length === 0, 'a query with no match lists nothing')
+    ok(
+      ids(listOf(view({ query: 'beta', feedId: 'feed-a', searchIds: { query: 'beta', ids: new Set(['b1', 'b2']) } }))) === '',
       'search and scope narrow together',
     )
     ok(
@@ -111,7 +115,7 @@ if (esbuild === undefined) {
     const unscoped = markCountsOf(view({}), listOf(view({})))
     ok(unscoped.folderName === null && unscoped.source === 0, 'an unscoped view offers no source or folder scope', unscoped)
     ok(
-      markCountsOf(view({ query: 'tides' }), listOf(view({ query: 'tides', searchIds: new Set(['a1', 'b1']) }))).results === 2,
+      markCountsOf(view({ query: 'tides' }), listOf(view({ query: 'tides', searchIds: { query: 'tides', ids: new Set(['a1', 'b1']) } }))).results === 2,
       'the results scope counts the searched rows only',
     )
     const keptView = view({ read: new Set(['a1']), stickyRead: new Set(['a1']) })
@@ -169,6 +173,33 @@ if (esbuild === undefined) {
       'an ungrouped list has no section to finish',
     )
 
+    // --- the open article is an entry of the list, under its own row ---
+    // The article is not a pane: it is drawn in the list's flow, so the entries
+    // the viewport windows over carry it with the height its block took.
+    const flat = entriesOf(items, 'none', { row: 10, group: 10 }, titleOf, folderOf, {
+      inline: { itemId: 'b1', height: 240 },
+    })
+    ok(
+      flat.map((entry) => entry.kind).join(',') === 'row,row,row,article,row',
+      'an open article is one entry, drawn after the row it belongs to',
+      flat.map((entry) => entry.kind),
+    )
+    const block = flat[3]
+    ok(block.kind === 'article' && block.itemId === 'b1' && block.h === 240,
+      'and it carries the height its block reported', block)
+    ok(
+      entriesOf(items, 'none', { row: 10, group: 10 }, titleOf, folderOf, {
+        inline: { itemId: 'not-in-this-list', height: 240 },
+      }).length === items.length,
+      'an article whose row is not in this list adds no entry',
+    )
+    const grouped = entriesOf(items, 'folder', { row: 10, group: 10 }, titleOf, folderOf, {
+      inline: { itemId: 'b1', height: 240 },
+    })
+    const at = grouped.findIndex((entry) => entry.kind === 'article')
+    ok(at > 0 && grouped[at - 1].kind === 'row' && grouped[at - 1].item.id === 'b1',
+      'the same holds for a grouped list', grouped.map((entry) => entry.kind).join(','))
+
     // --- the order over sources: what the reader reads, then the names ---
     const orderFeeds = [
       { id: 'f-c', url: null, title: 'Cedar', folder: 'Daily' },
@@ -203,12 +234,14 @@ if (esbuild === undefined) {
       { id: 'feed-b', url: null, title: 'Beta Notes', folder: null },
     ]
     const read = sourceOrder(itemFeeds, new Map([['feed-b', 5]]), 'Uncategorized')
-    const rankedSections = entriesOf(items, 'folder', { row: 10, group: 10 }, titleOf, folderOf,
-      (key) => (read.folders.get(key) === undefined ? read.next : read.folders.get(key)))
+    const rankedSections = entriesOf(items, 'folder', { row: 10, group: 10 }, titleOf, folderOf, {
+      rankOf: (key) => (read.folders.get(key) === undefined ? read.next : read.folders.get(key)),
+    })
     ok(rankedSections[0].kind === 'group' && rankedSections[0].group.key === 'Uncategorized',
       'the grouped list follows the same order as the rail', rankedSections.map((entry) => entry.kind === 'group' ? entry.group.key : '-'))
-    const byFeed = entriesOf(items, 'feed', { row: 10, group: 10 }, titleOf, folderOf,
-      (key) => (read.rank.get(key) === undefined ? read.next : read.rank.get(key)))
+    const byFeed = entriesOf(items, 'feed', { row: 10, group: 10 }, titleOf, folderOf, {
+      rankOf: (key) => (read.rank.get(key) === undefined ? read.next : read.rank.get(key)),
+    })
     ok(byFeed[0].kind === 'group' && byFeed[0].group.key === 'feed-b',
       'and so do source sections, by the score their source earned', byFeed.map((entry) => entry.kind === 'group' ? entry.group.key : '-'))
     const alphabetically = entriesOf(items, 'feed', { row: 10, group: 10 }, titleOf, folderOf)

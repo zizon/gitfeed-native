@@ -107,7 +107,42 @@ function root(extra = {}) {
   removeRoot(dir)
 }
 
-// 4. A row the committed archive already holds is not new again.
+// 4. A repair lands in the shard the row actually lives in.
+// The feed dates the item in the current month, but the archived copy was
+// written months ago; the repair has to follow the row, not the feed's date.
+{
+  const dir = root()
+  const items = path.join(dir, 'data', 'items')
+  const { createHash } = await import('node:crypto')
+  const id = createHash('sha1').update('feed-a|post-1').digest('hex').slice(0, 16)
+  const then = new Date()
+  then.setUTCMonth(then.getUTCMonth() - 3)
+  appendItem(items, {
+    id: id,
+    feed: 'feed-a',
+    title: 'One post',
+    link: 'https://example.com/one',
+    date: then.toISOString(),
+    summary: '<p>cut short</p>',
+  })
+  stubFetch(rss(BODY))
+  const first = await runFetch({ root: dir })
+  const archived = path.join(items, `${then.toISOString().slice(0, 7)}.ndjson`)
+  const repaired = readRows(archived).find((row) => row.id === id)
+  ok(first.fresh === 0, 'the re-dated item is not added twice', first.summary)
+  ok(first.repaired === 1, 'a repair is found in the shard the row lives in', first.repaired)
+  ok(repaired && repaired.summary.length > 20000, 'and that archived body grows there', repaired && repaired.summary.length)
+  const nowShard = path.join(items, `${new Date().toISOString().slice(0, 7)}.ndjson`)
+  ok(
+    !existsSync(nowShard) || readRows(nowShard).every((row) => row.id !== id),
+    'while the month the feed now names gains no copy of it',
+  )
+  const second = await runFetch({ root: dir })
+  ok(second.repaired === 0, 'a second pass has nothing left to repair', second.repaired)
+  removeRoot(dir)
+}
+
+// 5. A row the committed archive already holds is not new again.
 // The refresh writes the cache, but the reader merges `data/` first: a dedupe
 // that only knew the cache treated the whole committed archive as missing and
 // re-appended it to `.local/items` on every run.

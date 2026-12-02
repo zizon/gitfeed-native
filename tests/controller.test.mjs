@@ -172,18 +172,32 @@ if (engine === undefined || esbuild === undefined) {
       return controller
     }
 
-    // --- a stored pane width is not narrowed on the way in ---
+    // --- a stored rail width is not narrowed on the way in ---
     storage.set('gitfeed.prefs', JSON.stringify({
       groupBy: null, hideEmpty: null, markOnScroll: null, showDigest: null,
-      folderOpen: {}, railW: 220, listW: 900,
+      folderOpen: {}, railW: 300,
     }))
-    const wide = createController(t, createPrefs())
-    ok(wide.get().listW === 900, 'a stored width comes back as it was stored', wide.get().listW)
-    wide.setWidths({ listW: 5000 })
-    ok(wide.get().listW === 900, 'and a wider request is clamped to the range the constant names', wide.get().listW)
-    wide.setWidths({ listW: 100 })
-    ok(wide.get().listW === 260 && wide.get().railW === 220, 'as is a narrower one, without touching the other pane', wide.get().listW)
-    wide.dispose()
+    const sized = createController(t, createPrefs())
+    ok(sized.get().railW === 300, 'a stored width comes back as it was stored', sized.get().railW)
+    sized.setRailWidth(5000)
+    ok(sized.get().railW === 460, 'and a wider request is clamped to the range the constant names', sized.get().railW)
+    sized.setRailWidth(10)
+    ok(sized.get().railW === 150, 'as is a narrower one', sized.get().railW)
+    sized.dispose()
+    storage.clear()
+
+    // --- a snapshot that still carries the old list widths opens ---
+    // The list is one column now, so the entries that sized a list pane have no
+    // reader left; they are dropped rather than carried into the layout.
+    storage.set('gitfeed.prefs', JSON.stringify({
+      groupBy: null, hideEmpty: null, markOnScroll: null, showDigest: null,
+      folderOpen: {}, railW: 220, listW: 430, listH: 340,
+    }))
+    const upgraded = createController(t, createPrefs())
+    ok(upgraded.get().railW === 220, 'an older snapshot opens with the width it stored', upgraded.get().railW)
+    const written = JSON.parse(storage.get('gitfeed.prefs'))
+    ok(!('listW' in written) && !('listH' in written), 'and the list sizes it replaced are not carried along', written)
+    upgraded.dispose()
     storage.clear()
 
     // --- the source list collapses as a preference, not a session flag ---
@@ -191,7 +205,7 @@ if (engine === undefined || esbuild === undefined) {
     // about it, and the panel starts shown.
     storage.set('gitfeed.prefs', JSON.stringify({
       groupBy: null, hideEmpty: null, markOnScroll: null, showDigest: null,
-      folderOpen: {}, railW: 300, listW: 430,
+      folderOpen: {}, railW: 300, listH: 340,
     }))
     const panel = createController(t, createPrefs())
     ok(panel.get().railHidden === false, 'the source list starts shown', panel.get().railHidden)
@@ -387,6 +401,23 @@ if (engine === undefined || esbuild === undefined) {
     ok(ids(searching).join(',') === 'q1', 'the newest answer is the one applied', ids(searching))
     searching.dispose()
 
+    // --- an answer describes the query it answered ---
+    // Between the keystroke and the Host's answer the box holds a query nothing
+    // has answered yet: the previous answer is not it, so the list shows nothing
+    // rather than rows that matched a different word.
+    const answering = createController(t, createPrefs())
+    host.items = [item('s1', 'Tides one'), item('s2', 'Mountains two')]
+    host.read = []
+    await loaded(answering)
+    answering.setQuery('tides')
+    await sleep(30)
+    ok(ids(answering).join(',') === 's1', 'the answer for the query in the box lists its rows', ids(answering))
+    answering.setQuery('mountains')
+    ok(ids(answering).length === 0, 'and a query with no answer yet lists nothing, not the old answer', ids(answering))
+    await sleep(30)
+    ok(ids(answering).join(',') === 's2', 'until its own answer lands', ids(answering))
+    answering.dispose()
+
     // --- a mark resolves when the Host has it ---
     const marking = createController(t, createPrefs())
     host.items = [item('k1', 'K one')]
@@ -465,6 +496,31 @@ if (engine === undefined || esbuild === undefined) {
     ok(JSON.parse(storage.get('gitfeed.prefs')).interestOrder === false, 'and the choice is the browser remembers', storage.get('gitfeed.prefs'))
     attentive.dispose()
     host.attention = []
+
+    // --- a digest is cached by the summary, not by its size ---
+    // The open article's body arrives as a replacement for the summary it was
+    // opened with. Two summaries of the same length are still two texts, and a
+    // cache keyed by the length would have served the first one's digest.
+    const digesting = await loaded(createController(t, createPrefs()))
+    const summaryA = '<p>alpha alpha alpha alpha</p>'
+    const summaryB = '<p>bravo bravo bravo bravo</p>'
+    ok(summaryA.length === summaryB.length, 'the two summaries are the same size', [summaryA.length, summaryB.length])
+    const digestItem = Object.assign(item('g1', 'Same size'), { summary: summaryA })
+    const beforeDigest = digesting.digest(digestItem)
+    digestItem.summary = summaryB
+    streams.get(digesting).fire('delta', {
+      t: 'delta',
+      protocol: 1,
+      rev: Date.now() + 30,
+      version: 'v-digest',
+      itemsVersion: 'm-digest',
+      items: { updated: [digestItem], added: [], removed: [] },
+    })
+    await sleep(0)
+    const afterDigest = digesting.digest(digestItem)
+    ok(beforeDigest.length > 0 && beforeDigest !== afterDigest,
+      'a summary replaced in place is digested again, not served from the cache', [beforeDigest, afterDigest])
+    digesting.dispose()
 
     // --- a queued mark is sent before the surface goes ---
     const before = host.marks.length

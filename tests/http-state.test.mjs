@@ -112,6 +112,14 @@ const notAnAct = await post('/gitfeed/api/attention', { kind: 'shrug', item: sho
 ok(notAnAct.status === 400, 'an act that is not one is the caller\'s error', notAnAct.status)
 const scored = await get('/gitfeed/api/state')
 ok(scored.body.interest[shown.feed] === 1, 'the state carries the point the open earned', scored.body.interest)
+// The log is part of the version the surfaces compare: a reload in the same
+// process takes its order from the held copy, and that copy only refreshes when
+// the version moves. A star is a different act, so it is recorded.
+const beforeAct = (await get('/gitfeed/api/state')).body.version
+const starredAct = await post('/gitfeed/api/attention', { kind: 'star', item: shown.id, feed: shown.feed })
+const afterAct = (await get('/gitfeed/api/state')).body.version
+ok(starredAct.body.recorded === true, 'a star is a second act', starredAct.body)
+ok(afterAct !== beforeAct, 'and it moves the state version, so the next load draws the order it earned', [beforeAct, afterAct])
 ok(Object.keys(scored.body.interest).length === 1, 'and only for the source that earned it', scored.body.interest)
 ok(readFileSync(path.join(root, '.gitattributes'), 'utf8').includes('data/interest.ndjson merge=union'),
   'the data root is told to merge the log, not conflict on it')

@@ -31,6 +31,7 @@ function makeTree(root) {
   mkdirSync(path.join(root, 'data'), { recursive: true })
   writeFileSync(path.join(root, '.gitignore'), '.local/\n')
   writeFileSync(path.join(root, 'data', 'read.ndjson'), '')
+  writeFileSync(path.join(root, 'data', 'meta.json'), '{}\n')
 }
 
 const feed = function (id) { return { id: id, url: `https://${id}.example/feed` } }
@@ -95,6 +96,16 @@ ok(recovered.ok === true, 'Sync works after the conflict is resolved', recovered
 const stored = JSON.parse(git(second, ['show', 'origin/main:feeds.json'])).feeds
 ok(stored.length === 3 && stored.map(function (entry) { return entry.id }).join(',') === 'a,b,c',
   'the merged subscription list reached the remote', stored)
+
+// --- a tracked file the run writes is committed with the rest ---
+// `data/meta.json` is in the starter tree and a CLI fetch rewrites it. Leaving
+// it out of the staged paths left the worktree dirty forever, and every
+// automatic run took the push path for a difference it never committed.
+writeFileSync(path.join(second, 'data', 'meta.json'), '{"feed-a":{"checkedAt":"2026-12-02T00:00:00.000Z"}}\n')
+const metaSync = await sync(second)
+ok(metaSync.ok === true && metaSync.committed === true, 'a change to the tracked meta file is committed', metaSync)
+const remoteMeta = git(second, ['show', 'origin/main:data/meta.json'])
+ok(remoteMeta.includes('checkedAt'), 'and it reaches the remote', remoteMeta.slice(0, 40))
 
 rmSync(base, { recursive: true, force: true })
 finish()

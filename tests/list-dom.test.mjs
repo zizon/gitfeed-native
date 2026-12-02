@@ -66,6 +66,13 @@ if (esbuild === undefined || dom === null) {
       '  props.open ? props.children : null)',
       'export function isBehindModal() { return false }',
       "export const IconUploadOutlineRegular = glyph('upload')",
+      "export const IconCopyOutlineRegular = glyph('copy')",
+      "export const IconRightUpOutlineRegular = glyph('right-up')",
+      'export const ImageLightbox = () => null',
+      'export function useClipboardCopy(text) {',
+      '  const [copied, setCopied] = React.useState(false)',
+      '  return { copied, onCopy: function () { setCopied(true) } }',
+      '}',
       "export const IconDownloadOutlineRegular = glyph('download')",
       'export const Modal = (props) => props.open',
       "  ? React.createElement('div', { className: props.className, role: 'dialog' }, props.children, props.footer)",
@@ -207,7 +214,7 @@ if (esbuild === undefined || dom === null) {
           git: null, schedule: [], version: 'v1', repo: '/tmp/gitfeed', allowGit: false,
           filter: 'unread', query: '', searchIds: null, feedId: null, current: null,
           groupBy: 'none', hideEmpty: null, markOnScroll: null, showDigest: true,
-          folderOpen: {}, railW: 220, listW: 430, listEpoch: 1, busy: {}, toast: null,
+          folderOpen: {}, railW: 220, listH: 340, listEpoch: 1, busy: {}, toast: null,
         }
       }
       return { db, controller, state }
@@ -219,13 +226,13 @@ if (esbuild === undefined || dom === null) {
       container = window.document.getElementById('root')
       root = createRoot(container)
       await act(async function () {
-        root.render(React.createElement(ItemList, { state: env.state(), controller: env.controller, t: t, wide: false }))
+        root.render(React.createElement(ItemList, { state: env.state(), controller: env.controller, t: t }))
       })
       return scroller()
     }
     async function render(env) {
       await act(async function () {
-        root.render(React.createElement(ItemList, { state: env.state(), controller: env.controller, t: t, wide: false }))
+        root.render(React.createElement(ItemList, { state: env.state(), controller: env.controller, t: t }))
       })
     }
     function scroller() { return container.querySelector('.gf-scroll') }
@@ -333,6 +340,26 @@ if (esbuild === undefined || dom === null) {
     const el = scroller()
     const row31 = el.querySelectorAll('.gf-row')[titles().indexOf('r31')]
     ok(row31 !== undefined, 'the row the reader was on is mounted after the rebuild')
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
+    // --- a filter change is a new list, not a rebuild in place ---
+    // Rows marked read under Unread leave the list when the reader comes back
+    // to it, so the Unread list is shorter than the All list the reader was on.
+    // Anchoring to the old position would land the band past its end; a new
+    // filter starts the list at its own top.
+    const filtered = fixture(200)
+    await mount(filtered)
+    scrollTo(1200)
+    await settle(filtered)
+    const beforeSwitch = scroller().scrollTop
+    await render({
+      state: function () { return Object.assign({}, filtered.state(), { filter: 'all' }) },
+      controller: filtered.controller,
+    })
+    await act(async function () { await sleep(30) })
+    ok(beforeSwitch > 0, 'the list is scrolled before the filter changes', beforeSwitch)
+    ok(scroller().scrollTop === 0, 'and the new filter starts its list at its own top', scroller().scrollTop)
     await act(async function () { root.unmount() })
     container.replaceChildren()
 

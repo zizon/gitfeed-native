@@ -38,7 +38,6 @@ if (engine === undefined || esbuild === undefined) {
       ['gitfeed.showDigest', '0'],
       ['gitfeed.folders', '{"Daily":true}'],
       ['gitfeed.railW', '260'],
-      ['gitfeed.listW', '480'],
     ])
     globalThis.localStorage = {
       getItem: (key) => (data.has(key) ? data.get(key) : null),
@@ -57,7 +56,6 @@ if (engine === undefined || esbuild === undefined) {
         interestOrder: null,
         folderOpen: { Daily: true },
         railW: 260,
-        listW: 480,
         railHidden: false,
       }),
       'the per-key entries become one snapshot',
@@ -92,7 +90,7 @@ if (engine === undefined || esbuild === undefined) {
       data.get('gitfeed.prefs'),
     )
 
-    // The collapsed source list is a preference like the widths, so a reload
+    // The collapsed source list is a preference like the sizes, so a reload
     // keeps the reader's screen the way it was left.
     live.update((draft) => { draft.railHidden = true })
     ok(
@@ -100,6 +98,38 @@ if (engine === undefined || esbuild === undefined) {
       'a hidden source list is remembered across visits',
       data.get('gitfeed.prefs'),
     )
+
+    // A key that holds something which is not a snapshot at all — `null`, a
+    // number, a string — is read whole by the store and then refused by the
+    // validator; without a replacement the controller would read a field off
+    // `null` and the reader would not mount.
+    for (const broken of ['null', '7', '"text"', '[]']) {
+      data.clear()
+      data.set('gitfeed.prefs', broken)
+      const recovered = createPrefs().getSnapshot()
+      ok(
+        recovered !== null && typeof recovered === 'object' && recovered.railW > 0
+          && recovered.listH === undefined && recovered.groupBy === null,
+        'a stored entry that is not a snapshot opens on the defaults',
+        [broken, recovered],
+      )
+    }
+
+    // A snapshot written before the list became one column still carries the
+    // widths that used to size a list pane. The store rehydrates key for key, so
+    // the snapshot is validated on the way in and those keys are dropped instead
+    // of reaching a layout that has no pane for them.
+    data.clear()
+    data.set('gitfeed.prefs', JSON.stringify({
+      groupBy: null, hideEmpty: null, markOnScroll: null, showDigest: null,
+      folderOpen: {}, railW: 260, listW: 480, listH: 340, railHidden: false,
+    }))
+    const carried = createPrefs()
+    ok(!('listW' in carried.getSnapshot()) && !('listH' in carried.getSnapshot()),
+      'an older snapshot loses the list pane sizes it no longer has', carried.getSnapshot())
+    ok(carried.getSnapshot().railW === 260, 'and keeps the width that is still in use', carried.getSnapshot())
+    ok(!('listW' in JSON.parse(data.get('gitfeed.prefs'))),
+      'the snapshot written for the next visit holds no dead keys', data.get('gitfeed.prefs'))
   } finally {
     rmSync(out, { recursive: true, force: true })
   }
