@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from '../react.js'
 import {
   Button,
+  DisclosureRow,
   IconCheckOutlineRegular,
   IconCloseOutlineRegular,
   IconPanelLeftOutlineRegular,
@@ -9,7 +10,7 @@ import {
   IconWarningOutlineRegular,
   Input,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Chevron, IconFolder } from '../icons.js'
+import { IconFolder } from '../icons.js'
 import { FolderMenu } from './FolderMenu.js'
 import type { MoveForm } from './FeedRail.js'
 import type { ClientState, Controller } from '../types.js'
@@ -67,7 +68,7 @@ export function RailHead({ compact, t, controller }: {
           <IconButton
             icon={<IconPanelLeftOutlineRegular size={16} />}
             label={t('action.collapseSources')}
-            small
+            size={20}
             onClick={function () { controller.setRailHidden(true) }}
           />
         )}
@@ -128,38 +129,6 @@ export function AddFeedForm({ controller, t, listId, busy, onDone }: {
         </Button>
       </div>
     </form>
-  )
-}
-
-function FolderHead({ name, unread, open, t, controller }: {
-  name: string
-  unread: number
-  open: boolean
-  t: Translate
-  controller: Controller
-}) {
-  return (
-    <div className="gf-folder-head">
-      <button
-        type="button"
-        className="gf-folder-main"
-        aria-expanded={open}
-        onClick={function () { controller.setFolderOpen(name, !open) }}
-      >
-        <Chevron open={open} />
-        <span className="gf-folder-name">{name}</span>
-      </button>
-      {unread ? (
-        <IconButton
-          icon={<IconCheckOutlineRegular size={14} />}
-          label={`${t('action.markFolder')}: ${name}`}
-          small
-          className="gf-rail-check"
-          onClick={function () { controller.markFolder(name) }}
-        />
-      ) : null}
-      <span className="count">{unread ? String(unread) : ''}</span>
-    </div>
   )
 }
 
@@ -253,7 +222,7 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
             <IconButton
               icon={<IconFolder size={14} />}
               label={`${t('action.moveFolder')}: ${feed.title}`}
-              small
+              size={24}
               hasPopup="menu"
               expanded={picker.open}
               onClick={picker.toggle}
@@ -265,7 +234,7 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
         <IconButton
           icon={<IconCheckOutlineRegular size={14} />}
           label={`${t('action.markSource')}: ${feed.title}`}
-          small
+          size={24}
           className="gf-rail-check"
           onClick={function () { controller.markFeed(feed.id) }}
         />
@@ -273,7 +242,7 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
       <IconButton
         icon={<IconCloseOutlineRegular size={14} />}
         label={`${t('action.remove')}: ${feed.title}`}
-        small
+        size={24}
         className="gf-rail-x"
         onClick={function () { onCreating(null); onRemove(feed.id) }}
       />
@@ -386,33 +355,54 @@ export function FolderBlock({
   onRemove: (id: string) => void
 }) {
   return (
-    <div className="gf-folder">
-      <FolderHead name={name} unread={unread} open={open} t={t} controller={controller} />
-      {open
-        ? feeds.map(function (feed) {
-          return (
-            <FeedRow
-              key={feed.id}
-              feed={feed}
-              count={counts.get(feed.id) || 0}
-              on={selected === feed.id}
-              pending={pendingRemove === feed.id}
-              creating={creating}
-              busy={busy}
-              t={t}
-              controller={controller}
-              folders={folders}
-              onPick={onPick}
-              onConfirmRemove={onConfirmRemove}
-              onCancelRemove={onCancelRemove}
-              onCreating={onCreating}
-              onCreateFolder={onCreateFolder}
-              onNewFolder={onNewFolder}
-              onRemove={onRemove}
+    <DisclosureRow
+      className="gf-folder"
+      icon={<IconFolder size={14} />}
+      title={name}
+      open={open}
+      expandable
+      expandOnRowClick
+      rowClassName="gf-folder-row"
+      titleClassName="gf-folder-title"
+      onToggle={function () { controller.setFolderOpen(name, !open) }}
+      headerAccessory={unread
+        ? (
+          <>
+            <IconButton
+              icon={<IconCheckOutlineRegular size={14} />}
+              label={`${t('action.markFolder')}: ${name}`}
+              size={24}
+              className="gf-rail-check"
+              onClick={function () { controller.markFolder(name) }}
             />
-          )
-        })
+            <span className="count">{String(unread)}</span>
+          </>
+        )
         : null}
-    </div>
+    >
+      {open ? feeds.map(function (feed) {
+        return (
+          <FeedRow
+            key={feed.id}
+            feed={feed}
+            count={counts.get(feed.id) || 0}
+            on={selected === feed.id}
+            pending={pendingRemove === feed.id}
+            creating={creating}
+            busy={busy}
+            t={t}
+            controller={controller}
+            folders={folders}
+            onPick={onPick}
+            onConfirmRemove={onConfirmRemove}
+            onCancelRemove={onCancelRemove}
+            onCreating={onCreating}
+            onCreateFolder={onCreateFolder}
+            onNewFolder={onNewFolder}
+            onRemove={onRemove}
+          />
+        )
+      }) : null}
+    </DisclosureRow>
   )
 }

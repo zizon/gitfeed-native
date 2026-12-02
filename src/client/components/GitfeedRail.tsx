@@ -10,7 +10,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Chevron } from '../icons.js'
 import { DEFAULT_LIST, LIST_MAX, LIST_MIN } from '../constants.js'
-import { useElementWidth, useKeyboard, useMount, useOutsideClose } from '../hooks.js'
+import { useElementWidth, useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../hooks.js'
 import { clamp } from '../util.js'
 import type { ClientState, GitfeedRailProps } from '../types.js'
 import type { Controller } from '../types.js'
@@ -34,6 +34,7 @@ function RailMenu({ state, controller, t, onClose }: {
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useOutsideClose(ref, true, onClose)
+  usePopoverFocus(ref, true)
   function actionRow(label: string, disabled: boolean, run: () => void) {
     return (
       <Button
@@ -61,7 +62,15 @@ function RailMenu({ state, controller, t, onClose }: {
     ? [sync.last, sync.verdict].filter(Boolean).join(' · ')
     : null
   return (
-    <MenuSurface ref={ref} className="gf-popover gf-rail-menu">
+    /* Display preferences, the two clock rows, and the read-state actions, so
+       the opener advertises a dialog and this is the dialog it opens. */
+    <MenuSurface
+      ref={ref}
+      className="gf-popover gf-rail-menu"
+      role="dialog"
+      aria-modal="false"
+      aria-label={t('action.more')}
+    >
       <DisplayPrefs state={state} controller={controller} t={t} />
       <div className="gf-menu-sep" />
       <div className="gf-menu-label">{t('menu.refresh')}</div>
@@ -191,6 +200,7 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
   const state = useReader(wholeState)
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const feedsRef = useRef<HTMLDivElement>(null)
   const [feedsOpen, setFeedsOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const width = useElementWidth(rootRef)
@@ -201,6 +211,7 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
   const visible = !tabInfo || !tabInfo.tab || tabInfo.tab.visible
   useMount(controller)
   useKeyboard(controller, searchRef, rootRef, visible)
+  usePopoverFocus(feedsRef, feedsOpen)
 
   // The list keeps at least 320px for the article, so the stored width is
   // clamped to this Surface's own width instead of only to its global range.
@@ -232,7 +243,7 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
         <IconButton
           icon={<IconEllipsisOutlineRegular size={16} />}
           label={t('action.more')}
-          hasPopup="menu"
+          hasPopup="dialog"
           expanded={menuOpen}
           onClick={function () { setMenuOpen(!menuOpen); setFeedsOpen(false) }}
         />
@@ -259,7 +270,15 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
         )}
       {feedsOpen
         ? (
-          <MenuSurface className="gf-popover gf-feedpop">
+          /* The trigger offers a dialog, so the panel it opens has to be one:
+             the source list is a surface of its own, not a menu of actions. */
+          <MenuSurface
+            ref={feedsRef}
+            className="gf-popover gf-feedpop"
+            role="dialog"
+            aria-modal="false"
+            aria-label={t('rail.guideTitle')}
+          >
             <FeedRail
               state={state}
               controller={controller}

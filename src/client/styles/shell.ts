@@ -56,6 +56,8 @@ export const SHELL = `
 .gf-search.compact { flex: 1 1 auto; width: auto; min-width: 90px; }
 .gf-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .gf-pills.compact { flex-wrap: nowrap; gap: 4px; }
+/* The tablist takes its own width; the bar wraps before it would squeeze it. */
+.gf-filtertabs { flex: none; }
 
 .gf-status {
   display: flex;
@@ -68,38 +70,24 @@ export const SHELL = `
   white-space: nowrap;
 }
 .gf-status b { color: var(--dsw-alias-label-primary); font-weight: 500; }
+/* The dot is the app's state mark; the job's words sit beside it. */
+.gf-statusjob { display: inline-flex; align-items: center; gap: 5px; }
 
-.gf-iconbtn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-}
-.gf-iconbtn.sm { width: 24px; height: 24px; border-radius: var(--dsw-radius-xs); }
-.gf-iconbtn.on { color: var(--dsw-alias-state-warn-primary); }
-.gf-iconbtn.danger { color: var(--dsw-alias-state-error-primary); }
-.gf-iconbtn:disabled { opacity: .45; cursor: default; }
-.gf-iconbtn:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
+/* Hover, focus ring and disabled fade are the app's own button; the reader keeps
+   only the square box and the colour meanings its states carry. Scoped under
+   the reader root so the glyph keeps its quieter tint, whatever order the atom's
+   stylesheet is installed in. */
+.gf .gf-iconbtn[data-size='20'] { width: 20px; height: 20px; padding: 0; }
+.gf .gf-iconbtn[data-size='24'] { width: 24px; height: 24px; padding: 0; }
+.gf .gf-iconbtn[data-size='28'] { width: 28px; height: 28px; padding: 0; }
+.gf .gf-iconbtn { flex: none; color: var(--dsw-alias-label-secondary); }
+.gf .gf-iconbtn.on { color: var(--dsw-alias-state-warn-primary); }
+.gf .gf-iconbtn.danger { color: var(--dsw-alias-state-error-primary); }
+.gf .gf-iconbtn.gf-ok { color: var(--dsw-alias-state-success-primary); }
 @media (hover: hover) {
-  .gf-iconbtn:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover);
-    color: var(--dsw-alias-label-primary);
-  }
-  .gf-iconbtn.danger:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover-danger);
-    color: var(--dsw-alias-state-error-primary);
-  }
+  .gf .gf-iconbtn:hover:not(:disabled) { color: var(--dsw-alias-label-primary); }
+  .gf .gf-iconbtn.danger:hover:not(:disabled) { color: var(--dsw-alias-state-error-primary); }
 }
-.gf-iconbtn.spin > svg { animation: gf-spin 1.1s linear infinite; }
+.gf-iconbtn.spin svg { animation: gf-spin 1.1s linear infinite; }
 @keyframes gf-spin { to { transform: rotate(360deg); } }
 `

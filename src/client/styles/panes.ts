@@ -86,6 +86,17 @@ export const PANES = `
   border-right: 0.5px solid var(--dsw-alias-border-l1);
 }
 .gf-listpane.wide { flex: 1 1 auto; border-right: 0; }
+/* The filter tabs control the list, so the list is the panel they name: the
+   wrapper carries that identity and the width the pane used to carry. */
+.gf-listpanel {
+  display: flex;
+  flex: 0 0 var(--gf-list, 430px);
+  min-width: 0;
+  min-height: 0;
+  border-right: 0.5px solid var(--dsw-alias-border-l1);
+}
+.gf-listpanel.wide { flex: 1 1 auto; border-right: 0; }
+.gf-listpanel > .gf-listpane { flex: 1 1 auto; border-right: 0; }
 .gf-articlepane {
   position: relative;
   flex: 1 1 auto;
@@ -106,8 +117,6 @@ export const PANES = `
 }
 /* The fold control in that band, sized to it rather than to the 24px the rail's
    rows use for their own actions. */
-.gf-rail-head .gf-iconbtn,
-.gf-spine .gf-iconbtn { width: 20px; height: 20px; }
 /* The folded source list: a spine where its header was, carrying the panel
    toggle that reopens it at that header's corner. It arrives at the fold's
    settle, from the edge the content was clipped at — the second half of the
@@ -141,14 +150,14 @@ export const PANES = `
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: calc(32px + var(--dsh-content-font-delta, 0px));
   padding: 0 4px 0 8px;
   border-radius: var(--dsw-radius-md);
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   user-select: none;
 }
-.gf-feedrail.compact .gf-feed { height: 26px; border-radius: var(--dsw-radius-sm); }
+.gf-feedrail.compact .gf-feed { height: calc(26px + var(--dsh-content-font-delta, 0px)); border-radius: var(--dsw-radius-sm); }
 .gf-feed.on {
   background: var(--dsw-specific-sidebar-nav-item-active);
   color: var(--dsw-alias-label-primary);
@@ -176,17 +185,17 @@ export const PANES = `
 /* Row actions sit on the row the way "mark this source read" does: always
    there, tertiary until the pointer is on it, destructive color only on hover —
    the click still asks before anything is removed. */
-.gf-rail-check, .gf-rail-x { color: var(--dsw-alias-label-tertiary); }
+.gf .gf-rail-check, .gf .gf-rail-x { color: var(--dsw-alias-label-tertiary); }
 /* The folder picker's anchor: one control in a row that is mostly text. */
 .gf-foldermenu { flex: none; display: inline-flex; }
-.gf-foldermenu .gf-iconbtn { color: var(--dsw-alias-label-tertiary); }
+.gf .gf-foldermenu .gf-iconbtn { color: var(--dsw-alias-label-tertiary); }
 @media (hover: hover) {
-  .gf-feed:hover .gf-rail-x, .gf-folder-head:hover .gf-rail-x { color: var(--dsw-alias-state-error-primary); }
+  .gf .gf-feed:hover .gf-rail-x, .gf .gf-folder:hover .gf-rail-x { color: var(--dsw-alias-state-error-primary); }
 }
 .gf-folder { margin-top: 2px; }
 /* A row is a container: its name is a button of its own and the row's actions
    are siblings, so a row never announces its buttons' labels as its name. */
-.gf-feed-main, .gf-folder-main {
+.gf-feed-main {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -201,32 +210,12 @@ export const PANES = `
   text-align: left;
   cursor: pointer;
 }
-.gf-folder-main { gap: 4px; }
-.gf-folder-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 4px 0 8px;
-  border-radius: var(--dsw-radius-sm);
-  color: var(--dsw-alias-label-tertiary);
-  cursor: pointer;
-  user-select: none;
-}
-@media (hover: hover) {
-  .gf-folder-head:hover { background: var(--dsw-alias-interactive-bg-hover); }
-}
-.gf-folder-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: 500;
-}
-.gf-folder-head .count { font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
+/* The folder head is the app's disclosure row. The atom shrinks that row to its
+   text when an accessory sits beside it, so the reader keeps the row full width
+   and its title clipping, the way the feed rows under it already behave. */
+.gf-folder-row { flex: 1 1 auto; padding: 0 4px 0 8px; border-radius: var(--dsw-radius-sm); }
+.gf-folder-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-folder .count { font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .gf-chevron { display: inline-flex; color: inherit; transition: transform .12s ease; }
 .gf-chevron.open { transform: rotate(90deg); }
 .gf-addform { display: grid; gap: 6px; padding: 6px 4px 8px; }

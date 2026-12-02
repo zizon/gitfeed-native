@@ -14,7 +14,7 @@ import {
   focusWithoutRing,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DEFAULT_LIST, DEFAULT_RAIL, LIST_MAX, LIST_MIN, RAIL_MAX, RAIL_MIN } from '../constants.js'
-import { useKeyboard, useMount, useOutsideClose } from '../hooks.js'
+import { useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../hooks.js'
 import type { ClientState, Controller, GitfeedPageProps } from '../types.js'
 import type { Translate } from '../locales.js'
 import { clamp } from '../util.js'
@@ -22,7 +22,7 @@ import { IconRss } from '../icons.js'
 import { Article } from './Article.js'
 import { FeedRail } from './FeedRail.js'
 import { ItemList } from './ItemList.js'
-import { FilterTabs, SearchBox } from './FilterBar.js'
+import { FILTER_PANEL_ID, FilterTabs, filterTabId, SearchBox } from './FilterBar.js'
 import { IconButton } from './Controls.js'
 import { ErrorState } from './Placeholders.js'
 import { DisplayPrefs } from './Prefs.js'
@@ -73,7 +73,7 @@ function SourcePane({ state, controller, t, foldSettled, spineRef, onResizeStart
             <IconButton
               icon={<IconPanelLeftOutlineRegular size={16} />}
               label={t('action.expandSources')}
-              small
+              size={20}
               onClick={function () { controller.setRailHidden(false) }}
             />
           </div>
@@ -106,7 +106,15 @@ function PageBody({ state, controller, t, foldSettled, spineRef, startResize }: 
         spineRef={spineRef}
         onResizeStart={startResize('rail')}
       />
-      <ItemList state={state} controller={controller} t={t} wide={!state.current} />
+      {/* The filter tabs name this pane as the panel they switch. */}
+      <div
+        className={`gf-listpanel${state.current ? '' : ' wide'}`}
+        id={FILTER_PANEL_ID}
+        role="tabpanel"
+        aria-labelledby={filterTabId(state.filter)}
+      >
+        <ItemList state={state} controller={controller} t={t} wide={!state.current} />
+      </div>
       {state.current
         ? (
           <>
@@ -215,6 +223,37 @@ function tipsOf(state: ClientState, t: Translate): { pullTip: string; fetchTip: 
 }
 
 /** The page bar: the filters and search in reach, and the jobs on the right. */
+/**
+ * The display preferences as a non-modal dialog: it takes focus when it opens,
+ * gives it back when it closes, and leaves the reader's keys alone so a switch
+ * can be flipped while the list behind it answers.
+ * @param props.state - the reader's snapshot.
+ * @param props.controller - its commands.
+ * @param props.t - the translate seat.
+ */
+function PrefsPopover({ state, controller, t }: {
+  state: ClientState
+  controller: Controller
+  t: Translate
+}) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  usePopoverFocus(panelRef, true)
+  return (
+    /* The panel changes the list live, so it stays a popover rather than the
+       modal the Host draws for the subscriptions dialog; the roles are still
+       the dialog ones the opener advertises. */
+    <MenuSurface
+      ref={panelRef}
+      className="gf-popover gf-prefs"
+      role="dialog"
+      aria-modal="false"
+      aria-label={t('action.prefs')}
+    >
+      <DisplayPrefs state={state} controller={controller} t={t} />
+    </MenuSurface>
+  )
+}
+
 function PageToolbar({ state, controller, t, searchRef, prefsRef, prefsOpen, onPrefsToggle, fetchTip, pullTip, syncTip }: {
   state: ClientState
   controller: Controller
@@ -256,11 +295,7 @@ function PageToolbar({ state, controller, t, searchRef, prefsRef, prefsOpen, onP
             </Button>
           </Tooltip>
           {prefsOpen
-            ? (
-              <MenuSurface className="gf-popover gf-prefs">
-                <DisplayPrefs state={state} controller={controller} t={t} />
-              </MenuSurface>
-            )
+            ? <PrefsPopover state={state} controller={controller} t={t} />
             : null}
         </div>
         <Tooltip label={fetchTip} side="bottom" delayMs={500} portal>

@@ -1,19 +1,24 @@
 /**
- * Local controls the shared atom set does not carry: the 28px icon button
- * recipe used by the Harness toolbars and sidebar panes, and the centered
- * empty state used by the list, the article pane, and the rail.
+ * Local controls the shared atom set does not carry: the icon button the reader
+ * uses wherever a glyph stands for an action, and the centered empty state used
+ * by the list, the article pane, and the rail.
+ *
+ * The button is the app's button in its icon-only size, so the glyph, the hover
+ * and focus behaviour, and the disabled fade come from the atom; the reader
+ * states only the square box (28, 24, or 20) and its own colour meanings.
  */
 
 import type { ReactNode, ReactMouseEvent } from '../react.js'
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
-export function IconButton({ icon, label, onClick, disabled, active, small, spin, expanded, hasPopup, danger, tabIndex, className }: {
+export function IconButton({ icon, label, onClick, disabled, active, size, spin, expanded, hasPopup, danger, tabIndex, className }: {
   icon: ReactNode
   label: string
   onClick?: (event: ReactMouseEvent<HTMLButtonElement>) => void
   disabled?: boolean
   active?: boolean
-  small?: boolean
+  /** The square box: 28 by default, 24 in a menu row, 20 inside a list row. */
+  size?: 20 | 24 | 28
   spin?: boolean
   expanded?: boolean
   hasPopup?: 'menu' | 'dialog'
@@ -24,27 +29,31 @@ export function IconButton({ icon, label, onClick, disabled, active, small, spin
 }) {
   const classes = [
     'gf-iconbtn',
-    small ? 'sm' : '',
     active ? 'on' : '',
     spin ? 'spin' : '',
     danger ? 'danger' : '',
     className ?? '',
   ].filter(Boolean).join(' ')
+  // The app's default button is transparent until it is hovered, which is what
+  // a row of glyphs wants. Its padding is sized for a label, so an icon-only
+  // control states its square in the stylesheet instead (`.gf-iconbtn[data-size]`).
+  const edge = size ?? 28
   // A disabled control keeps its tooltip: the label explains why it is inert.
   return (
     <Tooltip label={label} side="bottom" delayMs={500} disabled={false}>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="sm"
         className={classes}
+        data-size={edge}
+        icon={icon}
         aria-label={label}
         aria-haspopup={hasPopup}
         aria-expanded={expanded === undefined ? undefined : expanded}
         disabled={!!disabled}
         tabIndex={tabIndex}
         onClick={onClick}
-      >
-        {icon}
-      </button>
+      />
     </Tooltip>
   )
 }

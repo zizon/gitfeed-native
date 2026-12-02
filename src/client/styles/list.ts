@@ -183,7 +183,6 @@ export const LIST = `
 }
 /* Rows have fixed heights the list computes offsets from, so the control is
    sized to the title line rather than to the 24px small control it is. */
-.gf-row-actions .gf-iconbtn.sm { width: 20px; height: 20px; }
 .gf-row:hover .gf-row-actions,
 .gf-row.active .gf-row-actions,
 .gf-row:focus-within .gf-row-actions,
@@ -295,6 +294,8 @@ export const LIST = `
 .gf-article-body p { margin: 0 0 1em; }
 .gf-article-body a { color: var(--dsw-alias-link); }
 .gf-article-body img, .gf-article-body video { max-width: 100%; height: auto; border-radius: var(--dsw-radius-md); }
+/* An image in the body opens at size, so it offers the zoom cursor. */
+.gf-article-body img { cursor: zoom-in; }
 .gf-article-body pre {
   overflow: auto;
   padding: 12px;

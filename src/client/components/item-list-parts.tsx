@@ -257,7 +257,7 @@ function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone
         <IconButton
           icon={<IconStar filled={starred} size={13} />}
           label={starred ? t('action.unstar') : t('action.star')}
-          small
+          size={20}
           active={starred}
           // The rows are reached with j/k, not the tab key; a tab stop per row
           // would put hundreds of them between the reader and the controls
@@ -333,7 +333,7 @@ function MarkBar({ t, scope, open, rows, onRun, onOpen, onClose }: {
               <IconButton
                 icon={<IconChevronDownOutlineRegular size={14} />}
                 label={t('action.markPick')}
-                small
+                size={24}
                 hasPopup="menu"
                 expanded={open}
                 onClick={onOpen}

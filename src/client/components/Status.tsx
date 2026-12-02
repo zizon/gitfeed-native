@@ -5,6 +5,8 @@
  */
 
 import type { ReactNode } from '../react.js'
+import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ScheduleJobInfo } from '../../shared/types.js'
 import type { ClientState } from '../types.js'
 import type { Translate } from '../locales.js'
@@ -14,6 +16,19 @@ import { fmtTime } from '../util.js'
 /** One job of the reader's scheduler, by id; the fetch job drives the refresh UI. */
 export function jobOf(state: ClientState, id: string): ScheduleJobInfo | undefined {
   return state.schedule.find(function (job) { return job.id === id })
+}
+
+/**
+ * What one scheduler job is doing, in the app's state language: running, a run
+ * that failed, a run that finished, or a job that has not run yet.
+ * @param job - the job, when the reader has one.
+ * @returns the dot state the status line shows beside the job's cadence.
+ */
+function jobState(job: ScheduleJobInfo | undefined): StateDotState {
+  if (!job) return 'idle'
+  if (job.running) return 'ongoing'
+  if (job.last && !job.last.ok) return 'warning'
+  return job.last ? 'done' : 'idle'
 }
 
 export function GitStatus({ state, t }: { state: ClientState; t: Translate }) {
@@ -36,9 +51,14 @@ export function GitStatus({ state, t }: { state: ClientState; t: Translate }) {
     nodes.push(
       <span
         key="auto"
-        className={fetchJob.last && !fetchJob.last.ok ? 'gf-warn' : undefined}
+        className="gf-statusjob"
         title={detail}
+        /* The dot is decorative; a failed run has to be in the words. */
+        aria-label={fetchJob.last && !fetchJob.last.ok
+          ? [fetch.cadence, fetch.last, fetch.counts].filter(Boolean).join(' · ')
+          : undefined}
       >
+        <StateDot state={jobState(fetchJob)} />
         {fetch.cadence}
       </span>,
     )
@@ -49,9 +69,13 @@ export function GitStatus({ state, t }: { state: ClientState; t: Translate }) {
     nodes.push(
       <span
         key="sync"
-        className={syncJob.last && !syncJob.last.ok ? 'gf-warn' : undefined}
+        className="gf-statusjob"
         title={detail}
+        aria-label={syncJob.last && !syncJob.last.ok
+          ? [t('status.syncChip', { n: minutesOf(syncJob) }), sync.last, sync.verdict].filter(Boolean).join(' · ')
+          : undefined}
       >
+        <StateDot state={jobState(syncJob)} />
         {t('status.syncChip', { n: minutesOf(syncJob) })}
       </span>,
     )

@@ -1,6 +1,6 @@
 /** React hooks and the one-keyboard-owner arbitration for multiple surfaces. */
 
-import { isBehindModal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { focusWithoutRing, isBehindModal, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useLayoutEffect, useRef, useState } from './react.js'
 import type { RefObject } from './react.js'
 import type { Controller } from './types.js'
@@ -8,6 +8,50 @@ import type { Controller } from './types.js'
 const keyboardSurfaces = new Set<string>()
 const keyboardOwner: { id: string | null } = { id: null }
 let keyboardSeq = 0
+
+/**
+ * Whether a dialog currently covers the reader, so the page must leave it its
+ * keys. The shared layer set answers for the app's own modals; a dialog that
+ * runs its own keyboard — the image lightbox renders one without registering a
+ * layer — is only visible in the document, so the selector covers that case.
+ * @param anchor - the reader's root, when it is mounted.
+ * @returns true when the keys belong to a dialog instead of the page.
+ */
+function dialogOwnsKeys(anchor: HTMLElement | null): boolean {
+  if (isBehindModal(anchor)) return true
+  // A non-modal dialog counts too: it holds the keyboard it just took when it
+  // focused its first control. Any dialog that does not contain the reader
+  // covers it; asking only the first match would answer with an outer surface.
+  const covering = document.querySelectorAll(`${modalSelector}, [role="dialog"]`)
+  for (const dialog of covering) {
+    if (anchor === null || !dialog.contains(anchor)) return true
+  }
+  return false
+}
+
+/** The controls a popover hands its first Tab to, in the app's own order. */
+const focusable = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
+
+/**
+ * Give a non-modal popover the keyboard while it is open: move focus to its
+ * first control, and hand it back to the control that opened it on close. The
+ * panel carries `role="dialog"` without `aria-modal`, so the reader keeps its
+ * keys and the dialog answers the ones it was given.
+ * @param panel - the popover element.
+ * @param open - whether the popover is showing.
+ */
+export function usePopoverFocus(panel: RefObject<HTMLElement | null>, open: boolean): void {
+  useEffect(function () {
+    if (!open) return
+    const el = panel.current
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const first = el ? el.querySelector<HTMLElement>(focusable) : null
+    if (first) focusWithoutRing(first)
+    return function () {
+      if (opener && opener.isConnected) focusWithoutRing(opener)
+    }
+  }, [panel, open])
+}
 
 export function useMount(controller: Controller): void {
   useEffect(function () {
@@ -101,9 +145,6 @@ export function useKeyboard(
     function onKey(event: KeyboardEvent) {
       if (enabled === false) return
       if (keyboardOwner.id !== idRef.current) return
-      // A dialog owns the keyboard while it is open: the list behind it must
-      // not mark, star, or move under the reader's hands.
-      if (isBehindModal(rootRef.current)) return
       const target = event.target as HTMLElement | null
       const tag = target && target.tagName ? target.tagName.toLowerCase() : ''
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(target && target.isContentEditable)
@@ -113,6 +154,10 @@ export function useKeyboard(
       }
       if (event.defaultPrevented) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
+      // A dialog owns the keyboard while it is open: the list behind it must
+      // not mark, star, or move under the reader's hands. Asked after the
+      // cheap guards, because the probe reads the document.
+      if (dialogOwnsKeys(rootRef.current)) return
       switch (event.key) {
         case 'j':
         case 'ArrowDown':
