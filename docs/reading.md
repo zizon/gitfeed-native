@@ -69,7 +69,9 @@ not carry its own theme setting.
   the star *is* membership, so unstarring there drops the row at once.
 - **Article**: sanitized feed HTML (element allowlist, `href`/`src`/`alt`/
   `title` only, http(s)/mailto URLs only), move its source to a folder, star,
-  mark unread, open original.
+  mark unread, copy its link, open original. An image in the body opens at size
+  in the app's lightbox rather than leaving the reader, and an image that fails
+  to load is dropped instead of leaving its frame.
   Past the opening of a piece a **Next →** control appears at the bottom of the
   pane, so moving on does not mean scrolling back up.
 - **Two groups in the top bar**, separated where the object changes.
@@ -194,21 +196,27 @@ it external, so the page gets the same buttons, inputs, menus, switches,
 toasts, and icons the rest of the GUI renders, plus any theme change that
 reaches them. Its own sheet covers only the surfaces kept custom below.
 
-- **Adopted**: `Button` for the toolbar and inline actions, `Pill` for the
-  filter and group-by chips, `Input` for search and the add-feed form,
-  `Menu` for the marking scope, `MenuSurface` for the preferences popover and
-  the rail menu, `Switch` for the display prefs, `Tooltip` for the actions
-  whose labels the page bar drops when it is narrow, `Toast` for transient
-  banners with an inline **Undo**, and the product `Icon*` set for the
-  chevrons, checks, close, refresh, plus, ellipsis, and open-original glyphs.
+- **Adopted**: `Button` for the toolbar and inline actions, including the
+  square icon-only size the row and pane controls use, `SegmentedTabs` for the
+  page's filter row (the list is the panel its tabs name), `Pill` for the
+  rail's compact filter chips and the group-by chips, `Input` for search and
+  the add-feed form, `Menu` for the marking scope, `MenuItemButton`,
+  `MenuSurface` for the preferences popover and the rail menu, `Switch` for the
+  display prefs, `Tooltip` for the actions whose labels the page bar drops when
+  it is narrow, `Toast` for transient banners with an inline **Undo**, `Modal`
+  for the subscriptions dialog, `ImageLightbox` for a body image opened at
+  size, `DisclosureRow` for the folder heads, `StateDot` for what the scheduler
+  jobs are doing, `useClipboardCopy` for the article's link, and the product
+  `Icon*` set for the chevrons, checks, close, copy, refresh, plus, ellipsis,
+  and open-original glyphs. The keyboard arbitration asks `isBehindModal` and
+  `modalSelector` whether a dialog owns the keys before the page takes them.
 - **Kept custom, deliberately**: feed and item rows, the section header (sticky
   in flow, re-rendered as a pinned bar when its own row is above the mounted
-  band), the float that follows the list's scroll edge, the icon button (the
-  atom set has no square icon-only control), and the article's `Next →`
-  capsule — the atom set has no list-row, group-header, floating-bar, or
-  icon-only primitive, so these are a small token-styled sheet rather than
-  copies of a shared control. The RSS mark, the star, and the unread dot are
-  artwork the theme does not carry.
+  band), the float that follows the list's scroll edge, and the article's
+  `Next →` capsule — the atom set has no list-row, floating-bar, or
+  reading-capsule primitive, so these are a small token-styled sheet rather
+  than copies of a shared control. The RSS mark, the star, and the unread dot
+  are artwork the theme does not carry.
 - **Tokens**: hover and selected fills use
   `--dsw-alias-interactive-bg-*`, text uses `--dsw-alias-label-*`, hairline
   dividers are `0.5px` of `--dsw-alias-border-l*`, radii come from

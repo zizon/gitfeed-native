@@ -279,9 +279,9 @@ language are in [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob
 - **Nothing moves under the pointer**: a row that was read stays listed, arrivals
   from a refresh are held back while a list is on screen, and a rebuild puts the
   list back on the row that was under its top edge.
-- **Reading**: sanitized feed HTML, star and mark-unread on the article, a
-  **Next →** control past the opening, and `j`/`k`/`m`/`s`/`o`/`/`/`Esc` on the
-  keyboard.
+- **Reading**: sanitized feed HTML, star and mark-unread on the article, copy
+  its link, an image that opens at size, a **Next →** control past the opening,
+  and `j`/`k`/`m`/`s`/`o`/`/`/`Esc` on the keyboard.
 - **Top bar**: **Refresh** fetches every feed now; **Pull** and **Sync reads**
   move the git-backed archive and say why they are off when the root is a local
   copy or `allowGit` is false.
