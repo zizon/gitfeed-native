@@ -86,19 +86,22 @@ not carry its own theme setting.
   copy with no git repository; the rail menu then shows why. The rail has no
   room for a labelled bar, so its refresh button and its ⋯ menu carry the same
   split: Refresh first, and Pull/Sync reads under **Read state**.
-- **Display preferences**: hide feeds with nothing unread, mark read on scroll,
-  group by none/folder/source, order the rail and grouped list by what the
-  reader reads (see below) or by name, and collapse the source list with the
-  panel toggle in its header (folded, the toggle waits on the 32px spine). The
-  toggle is the page's, not the app's, but it speaks the app's language: the
-  same panel glyph as the sidebar's own, and its label says which way it goes.
+- **Display preferences**: four switches — hide feeds with nothing unread, mark
+  read on scroll, show the digest line in the list, and order the rail and
+  grouped list by what the reader reads (see below) or by name — and a
+  none/folder/source grouping row. The source list also folds from the panel
+  toggle in its header (folded, the toggle waits on the 32px spine). The toggle
+  is the page's, not the app's, but it speaks the app's language: the same panel
+  glyph as the sidebar's own, and its label says which way it goes.
   The fold's easing comes from the theme's own motion tokens; dragging the
   divider is never eased, and `prefers-reduced-motion` turns the animation off.
   Per-browser, in one `localStorage` snapshot (`gitfeed.prefs`) held by the
   shared store engine; the values in `config.json` are the defaults.
 - **Keyboard**: `j`/`k` move, `m` toggle read, `s` star, `o` open original,
   `/` search, `u` unread, `a` all, `Esc` close article then clear search/feed.
-  Bulk marking is deliberately not on a key.
+  A dialog takes them all while it is up: the import dialog, the image lightbox,
+  and the reader's own popovers answer their keys, and `Esc` closes the dialog
+  rather than the page behind it. Bulk marking is deliberately not on a key.
 
 Pane widths, the collapsed source list, and open folders are remembered per
 browser.
@@ -209,7 +212,9 @@ reaches them. Its own sheet covers only the surfaces kept custom below.
   jobs are doing, `useClipboardCopy` for the article's link, and the product
   `Icon*` set for the chevrons, checks, close, copy, refresh, plus, ellipsis,
   and open-original glyphs. The keyboard arbitration asks `isBehindModal` and
-  `modalSelector` whether a dialog owns the keys before the page takes them.
+  `modalSelector` whether a dialog owns the keys before the page takes them,
+  `focusWithoutRing` hands focus to the spine when the source list folds, and
+  the popovers use it to take focus into themselves and give it back.
 - **Kept custom, deliberately**: feed and item rows, the section header (sticky
   in flow, re-rendered as a pinned bar when its own row is above the mounted
   band), the float that follows the list's scroll edge, and the article's
@@ -228,6 +233,7 @@ reaches them. Its own sheet covers only the surfaces kept custom below.
 Toasts are the shared banner, so they appear centred at the top of the page
 and carry one action; Undo is the action rather than a link in a stack.
 
-Where the reader's chrome still departs from the app's current page bar — its
-action sizes, label collapse, and tooltips — is recorded with the reasons in
-[the UI audit](ui-audit.md).
+Where the reader's chrome still departs from the app's page bar — its action
+sizes, label collapse, and tooltips — is recorded with the reasons in
+[the UI audit of 2026-11-09](history/ui-audit-2026-11-09.md), written before
+the controls moved onto the app's atoms.

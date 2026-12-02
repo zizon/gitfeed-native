@@ -122,16 +122,16 @@ protocols, the timer-runtime check against a real Harness checkout, and the
 architecture ratchet that keeps a second clock out of the Host half. Suites are
 plain node scripts driven by `tests/run.mjs`; no test framework is installed.
 CI runs the gates on every push to `main` and every pull request: install,
-lint, and test (whose build step is also the typecheck). Its matrix is the
-range `engines` declares — `^24.22.3 || >=26.13.1`, the same range the Harness
-requires — and the latest 24.
+lint, and test (whose build step is also the typecheck). Its matrix covers both
+ends of the range `engines` declares — `^24.22.3 || >=26.13.1`, the same range
+the Harness requires: the floor `24.22.3`, and Node `26`.
 
 Lint reads the single root `tsconfig.json`, so Host and Client files resolve
 from one project, and it runs over the whole tree — `src/`, `tests/`, and the
 two `.mjs` scripts — not only the compiled halves. React's hooks and JSX rules
-cover the Client surface; `exhaustive-deps` stays off because the surfaces
-list the state slices they read rather than the rebuilt snapshot object.
-`pnpm lint:fix` also applies the formatting rules.
+cover the Client surface, `exhaustive-deps` included: a surface lists the state
+slices it reads, so a slice missing from a dependency list is a defect rather
+than a style choice. `pnpm lint:fix` also applies the formatting rules.
 
 Dead code is a gate, at both layers. The compiler runs with
 `noUnusedLocals` and `noUnusedParameters` in every tsconfig, so an unused
@@ -164,9 +164,9 @@ state is a record (`ServiceRecord`, `RunnerRecord`, `LiveRecord`,
 `TransportRecord`, `ControllerRecord`) and the work is module functions that
 take it, so the factory is the thin surface that builds the record and returns
 the object. A view is one unit too, and a view that outgrows a screen is split
-into child views (`FeedRail` → `FeedRow` / `FolderHead` / `AddFeedForm`,
-`GitfeedPage` → `SourcePane` / `PageToolbar`), not into helpers defined inside
-the render.
+into child views (`FeedRail` → `FeedRow` / `FolderBlock` / `AddFeedForm`,
+`GitfeedPage` → `SourcePane` / `PageToolbar` / `PrefsPopover`), not into helpers
+defined inside the render.
 
 The lint enforces the mechanical half, in `.oxlintrc.json`:
 

@@ -136,13 +136,13 @@ Each slice is independently reviewable and leaves the reader working.
 
 | Slice | Change | Files | Risk |
 |---|---|---|---|
-| **S1 (landed)** | `service.frames(rev, signal)` replaces `attach`; the SSE handler awaits each write; the handler-side queue and its 64 MB bound go away; the live log (bounded, with resync) becomes the only buffer | `service.ts`, `live.ts`, `events.ts`, tests | done — 21/21 suites |
+| **S1 (landed)** | `service.frames(rev, signal)` replaces `attach`; the SSE handler awaits each write; the handler-side queue and its 64 MB bound go away; the live log (bounded, with resync) becomes the only buffer | `service.ts`, `live.ts`, `events.ts`, tests | done — 21/21 suites at the time |
 | S2 | `search(query, signal)` and `getState(..., signal)`; the Client aborts a superseded query | `service.ts`, `http.ts`, `transport.ts`, `controller.ts` | low |
 | S3 | `readSnapshot` owns its measurement; callers stop passing a version | `service.ts` | low |
 | S4 | `mark(): Promise<void>`, `load` → `reconnect()`; the transport stops owning UI toasts for flush failures (the controller does) | `transport.ts`, `controller.ts`, components | low |
 | S5 | `settings()` async behind the existing cache, or the cache documented as the reason it may stay sync | `settings.ts`, call sites | low |
 | S6 | Request-signal plumbing on the HTTP routes (abort the build when the client hangs up) | `http.ts`, `index.ts` | low |
-| **S7 (landed)** | The chunk write keeps the promise contract: it rejects with the error the platform reported and resolves when the surface is gone. The handler holds the one catch boundary — nobody above it can be told — which names the first failure per stream, with the revision it broke at. `source.frames()` moves inside the `try`, and the per-frame cancellation promise is hoisted out of the loop | `events.ts`, `index.ts`, tests | done — 22/22 suites |
+| **S7 (landed)** | The chunk write keeps the promise contract: it rejects with the error the platform reported and resolves when the surface is gone. The handler holds the one catch boundary — nobody above it can be told — which names the first failure per stream, with the revision it broke at. `source.frames()` moves inside the `try`, and the per-frame cancellation promise is hoisted out of the loop | `events.ts`, `index.ts`, tests | done — 22/22 suites at the time |
 
 **Progress.** S1–S7 are landed or resolved as of 3.8.2, each with tests in the
 suite that owns its surface (`stream.test`, `live.test`, `controller.test`,

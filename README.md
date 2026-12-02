@@ -80,8 +80,8 @@ summary keeps its digest line empty rather than dropping it: the row is a fixed
 grid and the star sits on the title's line, so a missing summary must not move
 the star, the title, or the ages on the rows around it.
 
-Both actions a reader wants *while reading a feed* live on that feed's section
-row in the list: `Open Source Security  [Unsubscribe] [Mark 16 read]`. The
+The actions a reader wants *while reading a feed* live on that feed's section
+row in the list: `Open Source Security  [Move] [Unsubscribe] [Mark 16 read]`. The
 section header sticks to the top while its section is in view, so they are at
 hand whenever a post from that feed is on screen; `Unsubscribe` first swaps the
 row into a confirm (`Cancel` / `Unsubscribe`) and then removes the subscription.
@@ -90,7 +90,7 @@ delivered stay in the archive. The list draws only the sources that are followed
 so the section leaves with the subscription while its rows stay in both stores —
 subscribing to it again puts them back, read marks included. A folder section can
 only be marked.
-The Feeds panel keeps the same two marks on a feed's own row, which is how a
+The Feeds panel keeps the same three marks on a feed's own row, which is how a
 feed is managed without opening it, and no row shows a count twice.
 
 A single selected source is marked from its own row, so the floating bar speaks
@@ -128,14 +128,11 @@ double-click it to reset. The width is stored with the main page's list width.
 The package needs the Node range the Harness itself runs on —
 `^24.22.3 || >=26.13.1` — which is the one `engines` declares.
 
-The package declares `engines.dsh: ^0.2.3-alpha.3`, copied from the running
-Harness. That release is the floor because the Client runs on the React 19 the
-shell provides and the shared UI packages (`ui-primitives`, `ui-slots`,
-`ui-dockkit`) load as immediate plugin rows. The Host still adapts to older
-admission APIs at request time, but the Client's React 19 requirement is the
-binding one. A Harness older than that floor keeps working with the previous
-`3.9.x` line; the plugin manager refuses this one there instead of loading a
-Client the Host cannot answer.
+The package declares `engines.dsh: ^0.2.3-alpha.3`; why that is the floor, and
+what the Host still adapts to below it, is in
+[engineering](docs/engineering.md#harness-compatibility). A Harness older than
+the floor keeps working with the previous `3.9.x` line: the plugin manager
+refuses this one there instead of loading a Client the Host cannot answer.
 
 Harness installs the bundle the same way it installs any external plugin:
 `plugin_manager` with a package spec, or **Plugins → Add source** in the Web UI.
@@ -240,10 +237,10 @@ Either way the data root is untouched.
 ### Harness compatibility
 
 The plugin runs inside the user's Harness, and the two move separately.
-`engines.dsh` is `^0.2.3-alpha.3`: the Web client moved to React 19 and the
-shared UI packages became immediately loaded rows in that release, so an older
-Harness cannot render the reader. Inside that floor the plugin asks what the
-running generation actually offers instead of assuming one release's shape:
+`engines.dsh` is `^0.2.3-alpha.3`, for the reasons in
+[engineering](docs/engineering.md#harness-compatibility). Inside that floor the
+plugin asks what the running generation actually offers instead of assuming one
+release's shape:
 
 - **Stream admission.** Before Harness 0.2.2, a route admitted its own request
   through Connection's `requestRejection`; from 0.2.2 the web server
@@ -281,13 +278,15 @@ language are in [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob
   list back on the row that was under its top edge.
 - **Reading**: sanitized feed HTML, star and mark-unread on the article, copy
   its link, an image that opens at size, a **Next →** control past the opening,
-  and `j`/`k`/`m`/`s`/`o`/`/`/`Esc` on the keyboard.
+  and `j`/`k`/`m`/`s`/`o` on the keyboard; the full map, and the rule that a
+  dialog takes every one of them, are in [reading](docs/reading.md#the-page).
 - **Top bar**: **Refresh** fetches every feed now; **Pull** and **Sync reads**
   move the git-backed archive and say why they are off when the root is a local
   copy or `allowGit` is false.
-- **Preferences**: hide empty feeds, read-on-scroll, grouping, the source order,
-  and the folded rail are per browser in one `gitfeed.prefs` snapshot; the
-  values in `config.json` are the defaults.
+- **Preferences**: four switches (hide empty feeds, read-on-scroll, the list
+  digest, the source order), grouping, and the folded rail — per browser in one
+  `gitfeed.prefs` snapshot, with the values in `config.json` as defaults. The
+  [reading notes](docs/reading.md#the-page) list them in full.
 
 ## Fetching and syncing
 
@@ -463,12 +462,13 @@ interface, and a worked example are in
 | [`docs/jobs.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/jobs.md) | the runner contract, primitives, ratchet |
 | [`docs/list-state.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/list-state.md) | the item list's state machine (review, 2026-11-13) |
 | [`docs/async-api.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/async-api.md) | the async boundaries, surface by surface (review, 2026-11-09) |
-| [`docs/ui-audit.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/ui-audit.md) | the client surfaces against the app's design rules (2026-11-09) |
-| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 audit |
+| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 review, and the 2026-11-09 client UI audit |
 
-The published package contains `lib/`, `bin/`, `cordis.patch.yml`, `locale/`,
-`icon.svg`, and this README; the notes and screenshots above are repository
-documentation, linked absolutely so they work from the npm page too.
+The published package contains the bundle halves and this README; the exact
+list, and what deliberately stays in the repository, are in
+[engineering](docs/engineering.md#layout). The notes and screenshots above are
+repository documentation, linked absolutely so they work from the npm page
+too.
 
 ## Limitations
 

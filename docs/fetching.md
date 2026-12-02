@@ -18,8 +18,10 @@ The runner stores what the job reports (`nextAt`, `intervalMin`), arms that
 job's own timer, and renders the status line; it has no backoff policy of its
 own.
 
-Two jobs are registered today. A new one implements `available`, `due`, and
-`run` and is added next to them in `src/host/service.ts`.
+Two jobs are registered today, `createFetchJob` and `createSyncJob` in
+`src/host/jobs.ts`; `src/host/service.ts` registers them in its bootstrap. A new
+one implements `available`, `due`, and `run` beside them and is registered the
+same way.
 
 **Refresh** refills the gitignored `.local/` cache:
 
