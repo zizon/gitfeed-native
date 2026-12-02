@@ -175,7 +175,12 @@ async function itemShards(rec: ServiceRecord): Promise<string[]> {
 }
 
 export async function fileVersion(rec: ServiceRecord): Promise<string> {
-  const files = [rec.paths.config, rec.paths.feeds, rec.paths.meta, rec.paths.read, rec.paths.starred, rec.paths.localMeta]
+  // The interest log is part of the version: it is what the reader's own opens
+  // and stars are logged to, and the next load draws the rail order from it.
+  const files = [
+    rec.paths.config, rec.paths.feeds, rec.paths.meta, rec.paths.read,
+    rec.paths.starred, rec.paths.interest, rec.paths.localMeta,
+  ]
   let feedsExists = true
   try {
     await stat(rec.paths.feeds)
@@ -276,6 +281,23 @@ async function buildItems(rec: ServiceRecord): Promise<{ version: string; items:
   return { version: version, items: items }
 }
 
+/**
+ * A read, star, or attention write dirties the worktree. The sync job decides
+ * between committing and pulling from these facts, so the cached copy is
+ * corrected here instead of re-reading `git status` on every mark: a `dirty:
+ * false` up to 30 seconds old made a run armed by the mark pull instead of
+ * committing what it was armed for.
+ * @param rec - the service record.
+ */
+export function markWorktreeDirty(rec: ServiceRecord): void {
+  if (rec.gitCache.value && !rec.gitCache.value.dirty) {
+    rec.gitCache = { at: rec.gitCache.at, value: Object.assign({}, rec.gitCache.value, { dirty: true }) }
+  }
+  if (rec.gitFacts && rec.gitFacts.value && !rec.gitFacts.value.dirty) {
+    rec.gitFacts = { at: rec.gitFacts.at, value: Object.assign({}, rec.gitFacts.value, { dirty: true }) }
+  }
+}
+
 export async function gitInfo(rec: ServiceRecord): Promise<GitInfo> {
   if (rec.gitCache.value && Date.now() - rec.gitCache.at < 30000) return rec.gitCache.value
   const value = await readGitInfo(rec.root)
@@ -317,23 +339,45 @@ async function searchableTexts(
   const rebuildAll = rec.searchTexts === null || signature !== rec.searchTitles
   if (rebuildAll) {
     rec.searchTexts = new Map()
+    rec.searchSig.clear()
     rec.searchTitles = signature
   }
   const texts = rec.searchTexts as Map<string, string>
+  const sigs = rec.searchSig
+  // The index is keyed by the row's own text, not only by "this id is present":
+  // a repaired body keeps its id and its title, and the words it gained are the
+  // ones a search would look for.
   const todo: Item[] = []
   const live = new Set<string>()
   for (const item of items) {
     live.add(item.id)
-    if (rebuildAll || !texts.has(item.id)) todo.push(item)
+    const sig = itemSignature(item, titles)
+    if (rebuildAll || !texts.has(item.id) || sigs.get(item.id) !== sig) todo.push(item)
   }
   if (!rebuildAll) for (const id of texts.keys()) if (!live.has(id)) texts.delete(id)
   for (let i = 0; i < todo.length; i++) {
     signal?.throwIfAborted()
     const item = todo[i]
     texts.set(item.id, `${item.title} ${plainText(item.summary)} ${titles.get(item.feed) || item.feed}`.toLowerCase())
+    sigs.set(item.id, itemSignature(item, titles))
     if (i % SEARCH_CHUNK === SEARCH_CHUNK - 1) await yieldToLoop(rec)
   }
+  if (!rebuildAll) for (const id of sigs.keys()) if (!live.has(id)) sigs.delete(id)
   return texts
+}
+
+/**
+ * The text one row stands for, as a short digest: the index is rebuilt for a
+ * row whose title, body, or source name moved, and by nothing else.
+ * @param item - the row.
+ * @param titles - the source's display name.
+ * @returns the row's signature.
+ */
+function itemSignature(item: Item, titles: Map<string, string>): string {
+  return crypto.createHash('sha1')
+    .update(`${item.title}\u0000${item.summary || ''}\u0000${titles.get(item.feed) || item.feed}`)
+    .digest('hex')
+    .slice(0, 16)
 }
 
 export async function itemBody(rec: ServiceRecord, id: unknown): Promise<Item | null> {

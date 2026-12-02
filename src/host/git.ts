@@ -243,7 +243,11 @@ export async function sync(root: string): Promise<GitActionResult> {
       // sync run rebases for a change it will never commit. Each path is staged
       // only when it exists, because a pathspec that matches nothing is fatal
       // and a hand-made root need not carry every file.
-      const targets = ['data/read.ndjson', 'data/starred.ndjson', 'data/interest.ndjson', 'feeds.json', 'config.json']
+      // `data/meta.json` is tracked by the starter tree and a CLI fetch writes
+      // it, so a change there is a change this commit has to carry: unstaged it
+      // leaves the worktree dirty forever, and every automatic run then takes the
+      // push path for a difference it never commits.
+      const targets = ['data/read.ndjson', 'data/starred.ndjson', 'data/interest.ndjson', 'data/meta.json', 'feeds.json', 'config.json']
         .filter(function (rel) { return existsSync(path.join(root, rel)) })
       if (hasShards(path.join(root, 'data', 'items'))) targets.unshift('data/items')
       if (targets.length) await runGit(root, ['add', '--'].concat(targets))

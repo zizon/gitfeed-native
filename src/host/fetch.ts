@@ -681,8 +681,11 @@ function absorb(plan: RunPlan, items: readonly Item[], archive: ArchiveState, ta
       // that copy was cut by a smaller maxSummaryChars when it was written.
       // Raising the cap should heal the archive, not only new items.
       if (item.summary.length > archived && item.date.slice(0, 7) >= plan.floor) {
+        // The length is not booked as archived here: the write decides that.
+        // Raising it before the row is actually rewritten told every later run
+        // the body was already long enough, so a repair that never landed was
+        // never retried.
         tally.repairs.set(item.id, { month: item.date.slice(0, 7), summary: item.summary })
-        archive.known.set(item.id, item.summary.length)
       }
       continue
     }
@@ -809,24 +812,52 @@ async function writeRepairs(plan: RunPlan, repairs: RunTally['repairs']): Promis
     patch.set(id, repair.summary)
   }
   let repaired = 0
+  const missed = new Map<string, string>()
   for (const [month, patch] of byMonth) {
     const file = path.join(plan.itemsDir, `${month}.ndjson`)
-    // A boxed flag: the map callback runs synchronously, but a plain `let`
-    // trips the unnecessary-condition rule because TS cannot see the write.
-    const applied = { touched: false }
-    await updateNdjson<Item | null>(file, function (rows) {
-      const next = rows.map(function (row) {
-        if (!row) return row
-        const summary = patch.get(row.id)
-        if (summary === undefined || summary.length <= (row.summary || '').length) return row
-        applied.touched = true
-        repaired++
-        return Object.assign({}, row, { summary: summary })
-      })
-      return applied.touched ? next : null
-    })
-    if (!applied.touched) continue
-    plan.log(`  repair ${path.relative(plan.root, file)}  ${patch.size} item(s)`)
+    const applied = await patchShard(file, patch)
+    if (!applied.length) {
+      for (const [id, summary] of patch) missed.set(id, summary)
+      continue
+    }
+    repaired += applied.length
+    plan.log(`  repair ${path.relative(plan.root, file)}  ${applied.length} item(s)`)
+  }
+  // A row lives in the shard of the date it was archived with, and a feed may
+  // have re-dated it since: an id the month above did not carry is looked for
+  // in the other shards rather than reported as repaired and never written.
+  if (!missed.size) return repaired
+  for (const file of await listShards(plan.itemsDir)) {
+    const month = path.basename(file).replace(/\.ndjson$/, '')
+    if (byMonth.has(month) || !missed.size) continue
+    const applied = await patchShard(file, missed)
+    if (!applied.length) continue
+    for (const id of applied) missed.delete(id)
+    repaired += applied.length
+    plan.log(`  repair ${path.relative(plan.root, file)}  ${applied.length} item(s)`)
   }
   return repaired
+}
+
+/**
+ * Replace the archived bodies of the rows one shard carries.
+ * @param file - the shard to rewrite.
+ * @param patch - item id to the longer summary the feed serves.
+ * @returns the ids this shard actually rewrote.
+ */
+async function patchShard(file: string, patch: Map<string, string>): Promise<string[]> {
+  // A boxed list: the map callback runs synchronously, but a plain `let` trips
+  // the unnecessary-condition rule because TS cannot see the write.
+  const applied: string[] = []
+  await updateNdjson<Item | null>(file, function (rows) {
+    const next = rows.map(function (row) {
+      if (!row) return row
+      const summary = patch.get(row.id)
+      if (summary === undefined || summary.length <= (row.summary || '').length) return row
+      applied.push(row.id)
+      return Object.assign({}, row, { summary: summary })
+    })
+    return applied.length ? next : null
+  })
+  return applied
 }

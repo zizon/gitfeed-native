@@ -47,6 +47,7 @@ export function createGitfeed(options: GitfeedOptions) {
     gitFacts: null,
     searchTexts: null,
     searchTitles: '',
+    searchSig: new Map(),
     writeQueue: Promise.resolve(),
     disposed: false,
     stopping: new AbortController(),

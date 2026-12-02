@@ -117,6 +117,8 @@ export interface ServiceRecord {
   gitFacts: { at: number; value: GitInfo | null } | null
   searchTexts: Map<string, string> | null
   searchTitles: string
+  /** Per-row digest of the text the index holds, so a rewritten body re-indexes. */
+  searchSig: Map<string, string>
   writeQueue: Promise<void>
   disposed: boolean
   /** Stops a fetch run when the plugin unloads. */

@@ -7,6 +7,7 @@ import { assignFeedIds, indexFeeds, normalizeUrl, readFeeds, resolveFeed, source
 import { exportOpml as writeOpml, mergeOpml } from './opml.js'
 import type { ImportSummary } from './opml.js'
 import { readGitInfo } from './git.js'
+import { markWorktreeDirty } from './service-snapshot.js'
 import { CUSTOM_FEED_TEMPLATE, declarationOf, runCustom, scaffoldPath, scriptFile } from './custom.js'
 import { recordAttention } from './interest.js'
 import { appendNdjson, readNdjson, updateNdjson } from './store.js'
@@ -63,7 +64,10 @@ export async function mark(rec: ServiceRecord, ids: unknown, read: boolean): Pro
   // one frame carries the ids to every other surface, and the revision keeps
   // a reconnecting one from seeing it twice.
   rec.live.mark(clean, read)
-  if (changed > 0) rec.syncJob.nudge(AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS)
+  if (changed > 0) {
+    markWorktreeDirty(rec)
+    rec.syncJob.nudge(AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS)
+  }
   return { ok: true, changed: changed, version: await fileVersion(rec) }
 }
 
@@ -72,7 +76,10 @@ export async function star(rec: ServiceRecord, ids: unknown, starred: boolean): 
   const clean = checkedIds(ids)
   const changed = await setState(rec, rec.paths.starred, clean, starred)
   rec.live.star(clean, starred)
-  if (changed > 0) rec.syncJob.nudge(AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS)
+  if (changed > 0) {
+    markWorktreeDirty(rec)
+    rec.syncJob.nudge(AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS)
+  }
   return { ok: true, changed: changed, version: await fileVersion(rec) }
 }
 
@@ -89,7 +96,10 @@ export async function attention(
   const recorded = await recordAttention(rec.paths.interest, event)
   // The log is committed reader state like a mark, so an act arms the same
   // sync; the debounce coalesces a sweep of selection into one commit.
-  if (recorded) rec.syncJob.nudge(AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS)
+  if (recorded) {
+    markWorktreeDirty(rec)
+    rec.syncJob.nudge(AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS)
+  }
   return { ok: true, recorded: recorded }
 }
 
