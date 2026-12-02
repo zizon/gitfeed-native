@@ -165,7 +165,7 @@ export interface ReaderView {
   filter: Filter
   query: string
   /** Ids the Host matched for `query`; null until it answers. */
-  searchIds: ReadonlySet<string> | null
+  searchIds: { query: string; ids: ReadonlySet<string> } | null
   feedId: string | null
   /** Rows an implicit mark keeps on screen until the scope changes. */
   stickyRead: ReadonlySet<string>
@@ -194,9 +194,26 @@ export function listOf(view: ReaderView): Item[] {
     if (view.filter === 'unread' && view.read.has(item.id) && !view.stickyRead.has(item.id)) return false
     if (view.filter === 'starred' && !view.starred.has(item.id)) return false
     if (view.feedId && item.feed !== view.feedId) return false
-    if (query && !(view.searchIds && view.searchIds.has(item.id))) return false
+    if (query && !matchedText(view, item.id)) return false
     return true
   })
+}
+
+/**
+ * Whether the Host's answer covers one row for the query in the box: an answer
+ * is filed with the query it answered, so a set that described an older one
+ * matches nothing until the new answer lands.
+ * @param view - the query and the answer.
+ * @param id - the row.
+ * @returns true when this row matched the query being shown.
+ */
+function matchedText(
+  view: { query: string; searchIds: { query: string; ids: ReadonlySet<string> } | null },
+  id: string,
+): boolean {
+  const answer = view.searchIds
+  if (answer === null || answer.query !== view.query.trim()) return false
+  return answer.ids.has(id)
 }
 
 /** One section of the list when grouping is on. */
@@ -222,7 +239,25 @@ export interface GroupEntry {
   h: number
 }
 
-export type Entry = RowEntry | GroupEntry
+/**
+ * The open article, drawn in the list's own flow under the row it belongs to.
+ * Its height is measured from the block, not set here: the list places the
+ * rows after it from what the article actually took.
+ */
+export interface ArticleEntry {
+  kind: 'article'
+  key: string
+  itemId: string
+  h: number
+}
+
+export type Entry = RowEntry | GroupEntry | ArticleEntry
+
+/** The article drawn in the list, and the room the block took when last measured. */
+export interface InlineArticle {
+  itemId: string
+  height: number
+}
 
 /**
  * The rows the list renders, section headers included.
@@ -231,8 +266,10 @@ export type Entry = RowEntry | GroupEntry
  * @param heights - one row's height and one section header's, at the density.
  * @param titleOf - a source's display name.
  * @param folderOf - the folder a source groups under.
- * @param rankOf - a section's place in the reader's source order; omitted, the
- *   sections keep the name order.
+ * @param options.rankOf - a section's place in the reader's source order;
+ *   omitted, the sections keep the name order.
+ * @param options.inline - the open article, drawn under its row; omitted when
+ *   none is open, or when its row is not in this list.
  * @returns the flattened entries the viewport windows over.
  */
 export function entriesOf(
@@ -241,10 +278,14 @@ export function entriesOf(
   heights: { row: number; group: number },
   titleOf: (feedId: string) => string,
   folderOf: (feedId: string) => string,
-  rankOf?: (key: string) => number,
+  options?: { rankOf?: (key: string) => number; inline?: InlineArticle },
 ): Entry[] {
+  const rankOf = options && options.rankOf
+  const inline = options && options.inline
+  const flat: Entry[] = []
   if (groupBy === 'none') {
-    return list.map(function (item) { return { kind: 'row', key: item.id, item: item, h: heights.row } })
+    for (const item of list) flat.push({ kind: 'row', key: item.id, item: item, h: heights.row })
+    return withInline(flat, inline)
   }
   const groups = new Map<string, Group>()
   for (const item of list) {
@@ -261,12 +302,34 @@ export function entriesOf(
   const ordered = Array.from(groups.values()).sort(function (a, b) {
     return rank(a.key) - rank(b.key) || a.label.localeCompare(b.label) || a.key.localeCompare(b.key)
   })
-  const out: Entry[] = []
   for (const group of ordered) {
-    out.push({ kind: 'group', key: `group:${group.key}`, group: group, h: heights.group })
-    for (const item of group.items) out.push({ kind: 'row', key: item.id, item: item, h: heights.row })
+    flat.push({ kind: 'group', key: `group:${group.key}`, group: group, h: heights.group })
+    for (const item of group.items) flat.push({ kind: 'row', key: item.id, item: item, h: heights.row })
   }
-  return out
+  return withInline(flat, inline)
+}
+
+/**
+ * The entries with the open article placed under its own row.
+ * @param entries - the rows and section headers.
+ * @param inline - the article, or undefined when none is open.
+ * @returns the entries to window over; the same array when nothing is added.
+ */
+function withInline(entries: Entry[], inline: InlineArticle | undefined): Entry[] {
+  if (!inline) return entries
+  const at = entries.findIndex(function (entry) {
+    return entry.kind === 'row' && entry.item.id === inline.itemId
+  })
+  // Its row is not in this list — another filter, another source, or a rebuild
+  // that dropped it — so there is no place in the flow to put the article.
+  if (at < 0) return entries
+  entries.splice(at + 1, 0, {
+    kind: 'article',
+    key: `article:${inline.itemId}`,
+    itemId: inline.itemId,
+    h: inline.height,
+  })
+  return entries
 }
 
 /**
@@ -341,7 +404,7 @@ export function countInViewOf(view: {
   starred: ReadonlySet<string>
   filter: Filter
   query: string
-  searchIds: ReadonlySet<string> | null
+  searchIds: { query: string; ids: ReadonlySet<string> } | null
   feedId: string | null
 }): number {
   const query = view.query.trim()
@@ -350,7 +413,7 @@ export function countInViewOf(view: {
     if (view.feedId && item.feed !== view.feedId) continue
     if (view.filter === 'unread' && view.read.has(item.id)) continue
     if (view.filter === 'starred' && !view.starred.has(item.id)) continue
-    if (query && !(view.searchIds && view.searchIds.has(item.id))) continue
+    if (query && !matchedText(view, item.id)) continue
     n++
   }
   return n

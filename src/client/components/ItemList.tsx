@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { RefObject } from '../react.js'
 import { AT_TOP, GROUP_H, ROW_H, ROW_H_PLAIN } from '../constants.js'
 import { countInViewOf, entriesOf, exhaustedGroups, markCountsOf, sourceOrder } from '../derive.js'
-import type { Entry, SourceOrder } from '../derive.js'
+import type { Entry, InlineArticle, SourceOrder } from '../derive.js'
 import { groupFloorOf, offsetIndex, scrollAfterRebuild, scrollReads, settledAbove, windowOf } from '../window.js'
 import type { ClientState, Controller, Filter, ItemListProps, MarkCounts, MarkScope } from '../types.js'
 import type { GroupBy, Item } from '../../shared/types.js'
@@ -32,9 +32,13 @@ import { bandParts, ListBody, ListHeader, listRowsOf, MarkArea, placeholderOf } 
 
 /** One item row: the row's own target, its digest line, and the star beside it. */
 
+/** The room the open article's block is assumed to take until it is measured. */
+const INLINE_H_ESTIMATE = 600
+
 /** The rows and section headers for one list, in the order the rail shows. */
 function entriesFor(
   list: Item[], groupBy: GroupBy, rowH: number, order: SourceOrder, controller: Controller,
+  inline: InlineArticle | null,
 ): Entry[] {
   return entriesOf(
     list,
@@ -42,9 +46,12 @@ function entriesFor(
     { row: rowH, group: GROUP_H },
     function (id) { return controller.feedTitle(id) },
     function (id) { return controller.feedFolder(id) },
-    function (key) {
-      const rank = groupBy === 'feed' ? order.rank.get(key) : order.folders.get(key)
-      return rank === undefined ? order.next : rank
+    {
+      rankOf: function (key) {
+        const rank = groupBy === 'feed' ? order.rank.get(key) : order.folders.get(key)
+        return rank === undefined ? order.next : rank
+      },
+      inline: inline || undefined,
     },
   )
 }
@@ -105,6 +112,8 @@ interface ListView {
   groupFloor: number[]
   groupBy: GroupBy
   itemIndex: Map<string, number>
+  /** The open article's entry, or -1 when none is in this list. */
+  articleIndex: number
   markOnScroll: boolean
   read: Set<string>
   filter: Filter
@@ -155,6 +164,12 @@ function holdKeyOf(
  * The list's side effects for one viewport pass: the rows the scroll read, the
  * rows it can let go, and whether a held arrival may land. The band is not one
  * of them — it comes from the render that carries the offset.
+ *
+ * Each decision writes to the reader, and a write that rebuilds the list hands
+ * the rest of the pass to the rebuild — one write per pass, in the order the
+ * reader would expect, instead of three decisions taken at once on entries that
+ * are about to be replaced. A pass that writes nothing reaches the read timing
+ * below.
  */
 function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number): void {
   // Held arrivals land when the reader leaves the top and comes back. Sitting
@@ -162,7 +177,7 @@ function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number): v
   if (at <= AT_TOP) {
     if (refs.leftTop.current) {
       refs.leftTop.current = false
-      view.controller.releaseHeld()
+      if (view.controller.releaseHeld()) return
     }
   } else {
     refs.leftTop.current = true
@@ -175,8 +190,10 @@ function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number): v
       entries: view.entries, offsets: view.offsets, groupFloor: view.groupFloor,
       top: at, height: h, groupBy: view.groupBy,
     })
-    const settled = settledAbove(view.entries, next.start, view.read)
-    if (settled.length >= TRIM_AT) view.controller.trimSticky(settled)
+    // The row the open article hangs off is held: it is above the band while the
+    // piece is being read, and releasing it would take the article with it.
+    const settled = settledAbove(view.entries, next.start, view.read, view.current)
+    if (settled.length >= TRIM_AT && view.controller.trimSticky(settled)) return
   }
   // A row counts as read once it has been on screen long enough to be seen and
   // the viewport has scrolled past it; with the preference off, nothing is timed
@@ -205,6 +222,31 @@ function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number): v
   // Implicit marks keep their rows: a row must not vanish from under the
   // pointer. The section releases them once it has nothing unread left.
   if (reads.readIds.length) void view.controller.mark(reads.readIds, true, true)
+}
+
+/** How much of the article block that just left the flow sat above the edge. */
+function articleAbove(entries: readonly Entry[], offsets: readonly number[], top: number): number {
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].kind !== 'article') continue
+    return Math.min(entries[i].h, Math.max(0, top - (offsets[i] || 0)))
+  }
+  return 0
+}
+
+/** Whether the open article's block left the entries between these two renders. */
+function articleGone(prev: readonly Entry[], next: readonly Entry[]): boolean {
+  let was = false
+  for (const entry of prev) {
+    if (entry.kind === 'article') {
+      was = true
+      break
+    }
+  }
+  if (!was) return false
+  for (const entry of next) {
+    if (entry.kind === 'article') return false
+  }
+  return true
 }
 
 /**
@@ -241,27 +283,44 @@ function rebuildNow(
     refs.seen.current.clear()
     refs.leftTop.current = false
   } else if (previous.entries !== view.entries) {
-    target = scrollAfterRebuild({
-      prev: previous.entries,
-      prevOffsets: previous.offsets,
-      next: view.entries,
-      nextOffsets: view.offsets,
-      top: refs.topRef.current,
-      height: h,
-      groupBy: view.groupBy,
-    })
+    if (articleGone(previous.entries, view.entries)) {
+      // Closing the article is not a scroll: only the part of the block that sat
+      // above the viewport edge has to come back out of the offset, so the rows
+      // the reader is looking at stay where they are. Nothing that slid past
+      // the edge was read on the way.
+      const at = refs.topRef.current
+      target = Math.max(0, at - articleAbove(previous.entries, previous.offsets, at))
+      refs.seen.current.clear()
+    } else {
+      target = scrollAfterRebuild({
+        prev: previous.entries,
+        prevOffsets: previous.offsets,
+        next: view.entries,
+        nextOffsets: view.offsets,
+        top: refs.topRef.current,
+        height: h,
+        groupBy: view.groupBy,
+      })
+    }
   }
-  // A row the keyboard moved to is an explicit act: bring it into view, even if
-  // the rebuild would have held the old position.
+  // The row the reader moved to is an explicit act: the article opens under it,
+  // so the row goes to the top of the band and the article fills what is left.
+  // A jump is not reading, so the rows it carries past the edge are not timed.
   if (view.current !== refs.lastSelected.current) {
     refs.lastSelected.current = view.current
     const index = view.current ? view.itemIndex.get(view.current) : undefined
     if (index !== undefined) {
-      const shown = windowOf({
-        entries: view.entries, offsets: view.offsets, groupFloor: view.groupFloor,
-        top: target, height: h, groupBy: view.groupBy,
-      })
-      if (index < shown.start || index >= shown.end) target = Math.max(0, (view.offsets[index] || 0) - 32)
+      const rowTop = view.offsets[index] || 0
+      const row = view.entries[index]
+      // Where the article starts, or where the row ends when its article is not
+      // in this list; the opening decides whether the band already shows it.
+      const opening = view.articleIndex > index
+        ? (view.offsets[view.articleIndex] || 0)
+        : rowTop + row.h
+      if (opening > target + h / 2 || opening < target) {
+        target = Math.max(0, rowTop)
+        refs.seen.current.clear()
+      }
     }
   }
   if (el.scrollTop !== target) el.scrollTop = target
@@ -414,13 +473,83 @@ function useListPrefs(state: ClientState, controller: Controller): {
   return { list: list, groupBy: groupBy, markOnScroll: markOnScroll, showDigest: showDigest, rowH: rowH }
 }
 
-/** The rows and the section headers the list derives from them. */
-function useListRows(state: ClientState, controller: Controller, t: Translate, list: Item[], groupBy: GroupBy, rowH: number): {
+/**
+ * The figures the list's own bar and mark area read: how many rows the view has,
+ * the arrivals it is holding back, and the scope a mark from the bar would take.
+ * @param state - the reader's snapshot.
+ * @param controller - its commands.
+ * @param t - the translate seat.
+ * @param list - the rows the filter left.
+ * @param counts - what a mark would touch, from the archive.
+ * @returns the numbers the chrome draws.
+ */
+function useListChrome(state: ClientState, controller: Controller, t: Translate, list: Item[], counts: MarkCounts): {
+  remaining: number
+  scope: MarkScope | null
+  heldCount: number
+} {
+  const count = list.length
+  const remaining = useMemo(function () {
+    return countInViewOf({
+      items: state.items,
+      read: state.read,
+      starred: state.starred,
+      filter: state.filter,
+      query: state.query,
+      searchIds: state.searchIds,
+      feedId: state.feedId,
+    })
+  }, [state.items, state.read, state.starred, state.filter, state.query, state.searchIds, state.feedId])
+  const scope = useMemo(function () {
+    return scopeOf(count, state.query, state.feedId, counts, t)
+  }, [count, state.query, state.feedId, counts, t])
+  return { remaining: remaining, scope: scope, heldCount: controller.heldCount() }
+}
+
+/**
+ * The open article as the list needs it: the height the block reported, filed
+/**
+ * The open article as the list needs it: the height the block reported, filed
+ * against the item it was measured for, and the callback the block reports
+ * through. A new article starts from the estimate until its own block answers.
+ * @param state - the reader's snapshot.
+ * @returns the inline entry to splice in, and the height reporter.
+ */
+function useInlineArticle(state: ClientState): {
+  inline: InlineArticle | null
+  onHeight: (id: string, height: number) => void
+} {
+  const [measured, setMeasured] = useState<{ id: string; height: number } | null>(null)
+  const currentId = state.current
+  const inline = useMemo(function () {
+    if (!currentId) return null
+    const height = measured && measured.id === currentId ? measured.height : INLINE_H_ESTIMATE
+    return { itemId: currentId, height: height }
+  }, [currentId, measured])
+  const onHeight = useCallback(function (id: string, height: number) {
+    setMeasured(function (current) {
+      if (current && current.id === id && current.height === height) return current
+      return { id: id, height: height }
+    })
+  }, [])
+  return { inline: inline, onHeight: onHeight }
+}
+
+/**
+ * The rows and the section headers the list derives from them, with the open
+ * article's block spliced in under its own row.
+ */
+function useListRows(state: ClientState, controller: Controller, t: Translate, list: Item[], layout: {
+  groupBy: GroupBy
+  rowH: number
+  inline: InlineArticle | null
+}): {
   counts: MarkCounts
   entries: Entry[]
   offsets: number[]
   groupFloor: number[]
   itemIndex: Map<string, number>
+  articleIndex: number
   total: number
   scopeKey: string
 } {
@@ -436,17 +565,25 @@ function useListRows(state: ClientState, controller: Controller, t: Translate, l
   const order = useMemo(function () {
     return sourceOrderOf({ feeds: state.feeds, ranks: state.ranks, interestOrder: state.interestOrder }, t)
   }, [state.feeds, state.ranks, state.interestOrder, t])
+  const { groupBy, rowH, inline } = layout
   const entries = useMemo<Entry[]>(function () {
-    return entriesFor(list, groupBy, rowH, order, controller)
-  }, [list, groupBy, controller, rowH, order])
+    return entriesFor(list, groupBy, rowH, order, controller, inline)
+  }, [list, groupBy, controller, rowH, order, inline])
   const offsets = useMemo(function () { return offsetIndex(entries) }, [entries])
   const groupFloor = useMemo(function () { return groupFloorOf(entries) }, [entries])
   const itemIndex = useMemo(function () { return itemIndexes(entries) }, [entries])
+  const articleIndex = useMemo(function () {
+    return entries.findIndex(function (entry) { return entry.kind === 'article' })
+  }, [entries])
   const total = offsets[entries.length] || 0
-  const scopeKey = `${groupBy}\u0000${state.query}\u0000${state.feedId || ''}`
+  // What makes a list a different list: a changed grouping, filter, search, or
+  // source starts the reader at its own top instead of anchoring a row from the
+  // list they just left — a filter change to a shorter list would otherwise
+  // land past its end.
+  const scopeKey = `${groupBy}\u0000${state.filter}\u0000${state.query}\u0000${state.feedId || ''}`
   return {
     counts: counts, entries: entries, offsets: offsets, groupFloor: groupFloor,
-    itemIndex: itemIndex, total: total, scopeKey: scopeKey,
+    itemIndex: itemIndex, articleIndex: articleIndex, total: total, scopeKey: scopeKey,
   }
 }
 
@@ -457,6 +594,7 @@ function useListViewport(input: {
   groupFloor: number[]
   groupBy: GroupBy
   itemIndex: Map<string, number>
+  articleIndex: number
   markOnScroll: boolean
   read: Set<string>
   filter: Filter
@@ -471,7 +609,10 @@ function useListViewport(input: {
   band: ReturnType<typeof windowOf>
   onScroll: (event: { currentTarget: HTMLDivElement }) => void
 } {
-  const { entries, offsets, groupFloor, groupBy, itemIndex, markOnScroll, read, filter, controller, current, listLen, scopeKey } = input
+  const {
+    entries, offsets, groupFloor, groupBy, itemIndex, articleIndex,
+    markOnScroll, read, filter, controller, current, listLen, scopeKey,
+  } = input
   const viewportRef = useRef<HTMLDivElement>(null)
   const [top, setTop] = useState(0)
   const [viewportH, setViewportH] = useState(0)
@@ -499,11 +640,12 @@ function useListViewport(input: {
   const view: ListView = useMemo(function () {
     return {
       entries: entries, offsets: offsets, groupFloor: groupFloor, groupBy: groupBy,
-      itemIndex: itemIndex, markOnScroll: markOnScroll, read: read, filter: filter,
+      itemIndex: itemIndex, articleIndex: articleIndex, markOnScroll: markOnScroll,
+      read: read, filter: filter,
       controller: controller, current: current, listLen: listLen, scopeKey: scopeKey,
       height: height, band: band,
     }
-  }, [entries, offsets, groupFloor, groupBy, itemIndex, markOnScroll,
+  }, [entries, offsets, groupFloor, groupBy, itemIndex, articleIndex, markOnScroll,
     read, filter, controller, current, listLen, scopeKey, height, band])
 
   const settle = useCallback(function (at: number, h: number) { settleNow(refs, view, at, h) }, [refs, view])
@@ -523,10 +665,13 @@ function useListViewport(input: {
   return { viewportRef: viewportRef, top: top, viewportH: viewportH, band: band, onScroll: onScroll }
 }
 
-export function ItemList({ state, controller, t, wide }: ItemListProps) {
+export function ItemList({ state, controller, t }: ItemListProps) {
   const [pendingUnsub, setPendingUnsub] = useState<string | null>(null)
+  const { inline, onHeight: onArticleHeight } = useInlineArticle(state)
   const { list, groupBy, markOnScroll, showDigest, rowH } = useListPrefs(state, controller)
-  const { counts, entries, offsets, groupFloor, itemIndex, total, scopeKey } = useListRows(state, controller, t, list, groupBy, rowH)
+  const { counts, entries, offsets, groupFloor, itemIndex, articleIndex, total, scopeKey } = useListRows(
+    state, controller, t, list, { groupBy: groupBy, rowH: rowH, inline: inline },
+  )
 
   const { viewportRef, top, viewportH, band, onScroll } = useListViewport({
     entries: entries,
@@ -534,6 +679,7 @@ export function ItemList({ state, controller, t, wide }: ItemListProps) {
     groupFloor: groupFloor,
     groupBy: groupBy,
     itemIndex: itemIndex,
+    articleIndex: articleIndex,
     markOnScroll: markOnScroll,
     read: state.read,
     filter: state.filter,
@@ -554,22 +700,18 @@ export function ItemList({ state, controller, t, wide }: ItemListProps) {
   })
 
   const { slice, lead, trail, pinned } = bandParts(entries, offsets, band, total)
+  // With an article open the list does not pin the section head over it: the
+  // article's own bar is what rides the top of the scroll, and two headers on
+  // the same edge would overlap the text.
+  // The article's bar sits at the top of the scroll while the piece is read,
+  // and at its foot once the end is in view — unless the whole piece fits, in
+  // which case its own place at the top already says everything.
+  const articleEnd = articleIndex >= 0 && viewportH > 0
+    && (offsets[articleIndex] || 0) < top
+    && (offsets[articleIndex] || 0) + entries[articleIndex].h <= top + viewportH
   const count = list.length
-  const remaining = useMemo(function () {
-    return countInViewOf({
-      items: state.items,
-      read: state.read,
-      starred: state.starred,
-      filter: state.filter,
-      query: state.query,
-      searchIds: state.searchIds,
-      feedId: state.feedId,
-    })
-  }, [state.items, state.read, state.starred, state.filter, state.query, state.searchIds, state.feedId])
-  const paneClass = `gf-listpane${wide ? ' wide' : ''}${showDigest ? '' : ' rows-plain'}`
-  const scope = useMemo(function () {
-    return scopeOf(count, state.query, state.feedId, counts, t)
-  }, [count, state.query, state.feedId, counts, t])
+  const { remaining, scope, heldCount } = useListChrome(state, controller, t, list, counts)
+  const paneClass = `gf-listpane${showDigest ? '' : ' rows-plain'}`
 
   const listRows = listRowsOf({
     slice: slice,
@@ -584,14 +726,13 @@ export function ItemList({ state, controller, t, wide }: ItemListProps) {
     pendingUnsub: pendingUnsub,
     onPending: setPendingUnsub,
     showDigest: showDigest,
+    onArticleHeight: onArticleHeight,
   })
 
   const markBar = scope
     ? <MarkArea t={t} counts={counts} scope={scope} controller={controller} />
     : null
 
-  /** Rows a refresh is holding back; they land when the reader asks or moves. */
-  const heldCount = controller.heldCount()
   const header = (
     <ListHeader
       t={t}
@@ -618,7 +759,7 @@ export function ItemList({ state, controller, t, wide }: ItemListProps) {
       trail={trail}
       listRows={listRows}
       viewportH={viewportH}
-      pinned={pinned}
+      pinned={articleIndex >= 0 ? undefined : pinned}
       finishedSet={finishedSet}
       groupBy={groupBy}
       state={state}
@@ -626,6 +767,8 @@ export function ItemList({ state, controller, t, wide }: ItemListProps) {
       t={t}
       pendingUnsub={pendingUnsub}
       onPending={setPendingUnsub}
+      articleEnd={articleEnd}
+      articleOpen={articleIndex >= 0}
     />
   )
 }

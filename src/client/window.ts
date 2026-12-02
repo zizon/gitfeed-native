@@ -67,14 +67,20 @@ export function groupFloorOf(entries: readonly Entry[]): number[] {
  * @param entries - the flattened list entries.
  * @param start - the first entry the band mounts.
  * @param read - the read set.
+ * @param held - a row that stays listed whatever its read state, because the
+ *   open article is drawn under it: releasing it would take the article with it.
  * @returns the ids of the read rows above the band, in archive order.
  */
-export function settledAbove(entries: readonly Entry[], start: number, read: ReadonlySet<string>): string[] {
+export function settledAbove(
+  entries: readonly Entry[], start: number, read: ReadonlySet<string>, held?: string | null,
+): string[] {
   const out: string[] = []
   const end = Math.min(start, entries.length)
   for (let i = 0; i < end; i++) {
     const entry = entries[i]
-    if (entry.kind === 'row' && read.has(entry.item.id)) out.push(entry.item.id)
+    if (entry.kind !== 'row' || !read.has(entry.item.id)) continue
+    if (entry.item.id === held) continue
+    out.push(entry.item.id)
   }
   return out
 }

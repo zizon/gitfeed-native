@@ -1,21 +1,20 @@
 /** The compact reader that lives in the right Sidebar. */
 
 import { useRef, useState } from '../react.js'
-import type { CSSProperties } from '../react.js'
+import type { ReactNode, RefObject } from '../react.js'
 import {
   Button,
+  IconBranchOutlineRegular,
+  IconDownloadOutlineRegular,
   IconEllipsisOutlineRegular,
   IconRefreshOutlineRegular,
   MenuSurface,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Chevron } from '../icons.js'
-import { DEFAULT_LIST, LIST_MAX, LIST_MIN } from '../constants.js'
-import { useElementWidth, useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../hooks.js'
-import { clamp } from '../util.js'
+import { useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../hooks.js'
 import type { ClientState, GitfeedRailProps } from '../types.js'
 import type { Controller } from '../types.js'
 import type { Translate } from '../locales.js'
-import { Article } from './Article.js'
 import { FeedRail } from './FeedRail.js'
 import { ItemList } from './ItemList.js'
 import { IconButton } from './Controls.js'
@@ -26,16 +25,22 @@ import { jobOf, RefreshState } from './Status.js'
 import { jobWords } from '../job-words.js'
 import { Toasts } from './Toasts.js'
 
-function RailMenu({ state, controller, t, onClose }: {
+function RailMenu({ state, controller, t, onClose, anchorRef }: {
   state: ClientState
   controller: Controller
   t: Translate
   onClose: () => void
+  /** The ⋯ that opened it: pressing it is a toggle, not a click outside. */
+  anchorRef: RefObject<HTMLElement | null>
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  useOutsideClose(ref, true, onClose)
+  useOutsideClose(ref, true, onClose, anchorRef)
   usePopoverFocus(ref, true)
-  function actionRow(label: string, disabled: boolean, run: () => void) {
+  /** One action in the panel: its glyph, its verb, and what disables it. */
+  function actionRow(icon: ReactNode, label: string, disabled: boolean, run: () => void) {
+    // The row carries the icon and the label together: the shared button lays
+    // its own children out, and a full-width row is what keeps the verbs in
+    // the same column as the section labels they belong to.
     return (
       <Button
         variant="ghost"
@@ -44,7 +49,10 @@ function RailMenu({ state, controller, t, onClose }: {
         disabled={disabled}
         onClick={function () { onClose(); run() }}
       >
-        {label}
+        <span className="gf-menu-row">
+          {icon}
+          <span>{label}</span>
+        </span>
       </Button>
     )
   }
@@ -84,11 +92,13 @@ function RailMenu({ state, controller, t, onClose }: {
           and Refresh above is the feeds half. */}
       <div className="gf-menu-label">{t('menu.sync')}</div>
       {actionRow(
+        <IconDownloadOutlineRegular size={14} />,
         t('action.pull'),
         state.busy.pull || !state.allowGit || !state.git || !state.git.repo,
         function () { void controller.runAction('pull') },
       )}
       {actionRow(
+        <IconBranchOutlineRegular size={14} />,
         t('action.sync'),
         state.busy.sync || !state.allowGit || !state.git || !state.git.repo,
         function () { void controller.runAction('sync') },
@@ -108,83 +118,83 @@ function RailMenu({ state, controller, t, onClose }: {
 }
 
 /**
- * The pointer handler that drags the list/article splitter.
+ * The list, with the open article in its own flow under its row.
  *
- * The list keeps at least 320px for the article, so the drag is clamped to this
- * Surface's own width, not only to the global range.
- * @param controller - the surface's commands.
- * @param start - the list width the drag began at.
- * @param total - the Surface's width.
- * @returns the pointer-down handler.
+ * The rail is the same reader with less room, so it draws the same list: the
+ * container only has to be the box the scroller fills. Nothing here splits the
+ * Surface in two — an article opens where its row is, and closing it leaves the
+ * rows around it where they were.
  */
-function resizeHandler(controller: Controller, start: number, total: number): (event: React.PointerEvent) => void {
-  return function (event) {
-    event.preventDefault()
-    const startX = event.clientX
-    const max = Math.max(LIST_MIN, Math.min(LIST_MAX, total - 325))
-    function move(moveEvent: PointerEvent) {
-      controller.setWidths({ listW: clamp(start + (moveEvent.clientX - startX), LIST_MIN, max) })
-    }
-    function up() {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
-    }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
-  }
-}
-
-/**
- * The list, and the article beside it (wide) or over it (one pane).
- *
- * The container is the same in every state on purpose. Swapping the list
- * between branches — a bare list when nothing is open, a wrapped one when an
- * article is — unmounts it, and a remounted list starts at the top: the reader
- * lost their place on every close. So the list is always this box's first child,
- * and an open article is only something added beside it or over it.
- */
-function RailBody({ state, controller, t, wide, listW, total }: {
+function RailBody({ state, controller, t }: {
   state: ClientState
   controller: Controller
   t: Translate
-  wide: boolean
-  listW: number
-  total: number
 }) {
   return (
-    <div
-      className={`gf-rail-body${wide ? ' wide' : ''}${state.current ? ' split' : ''}`}
-      style={{ '--gf-list': `${listW}px` } as CSSProperties}
-    >
-      <ItemList state={state} controller={controller} t={t} wide />
-      {state.current
-        ? wide
-          ? (
-            <>
-              <div
-                className="gf-splitter"
-                role="separator"
-                aria-orientation="vertical"
-                title={t('action.resize')}
-                onPointerDown={resizeHandler(controller, listW, total)}
-                onDoubleClick={function () { controller.setWidths({ listW: DEFAULT_LIST }) }}
-              />
-              <div className="gf-wide-article">
-                <Article state={state} controller={controller} t={t} />
-              </div>
-            </>
-          )
-          : (
-            // One pane: the article is drawn over the list, so it carries its
-            // own way back instead of the list's close button.
-            <div className="gf-rail-article">
-              <Article state={state} controller={controller} t={t} compact />
-            </div>
-          )
-        : null}
+    <div className="gf-rail-body">
+      <ItemList state={state} controller={controller} t={t} />
     </div>
+  )
+}
+
+/**
+ * The rail's two bars: the source it is showing with the two jobs beside it,
+ * then the filters and the search. Two rows because this tab is narrow — the
+ * trigger owns the first, the view controls share the second.
+ * @param props - the snapshot, its commands, and the state of the popovers.
+ */
+function RailBar({ state, controller, t, searchRef, feedsOpen, menuOpen, onToggleFeeds, onToggleMenu, feedTriggerRef, moreRef }: {
+  state: ClientState
+  controller: Controller
+  t: Translate
+  searchRef: RefObject<HTMLInputElement | null>
+  feedsOpen: boolean
+  menuOpen: boolean
+  onToggleFeeds: () => void
+  onToggleMenu: () => void
+  /** The two openers, so a press on one is not read as a click outside. */
+  feedTriggerRef: RefObject<HTMLButtonElement | null>
+  moreRef: RefObject<HTMLSpanElement | null>
+}) {
+  const feedLabel = state.feedId ? controller.feedTitle(state.feedId) : t('feed.all')
+  const fetchRunning = !!jobOf(state, 'fetch')?.running
+  return (
+    <>
+      <div className="gf-rail-bar">
+        <button
+          type="button"
+          className="gf-feed-trigger"
+          ref={feedTriggerRef}
+          aria-haspopup="dialog"
+          aria-expanded={feedsOpen}
+          onClick={onToggleFeeds}
+        >
+          <span className="name">{feedLabel}</span>
+          <Chevron open={feedsOpen} />
+        </button>
+        <IconButton
+          icon={<IconRefreshOutlineRegular size={16} />}
+          label={fetchRunning ? t('status.running') : t('action.fetchHint')}
+          spin={fetchRunning}
+          disabled={state.busy.fetch || fetchRunning}
+          onClick={function () { void controller.runAction('fetch') }}
+        />
+        <span className="gf-rail-more" ref={moreRef}>
+          <IconButton
+            icon={<IconEllipsisOutlineRegular size={16} />}
+            label={t('action.more')}
+            hasPopup="dialog"
+            expanded={menuOpen}
+            onClick={onToggleMenu}
+          />
+        </span>
+      </div>
+      <div className="gf-rail-bar2">
+        <FilterTabs filter={state.filter} controller={controller} t={t} compact />
+        <SearchBox controller={controller} t={t} value={state.query} inputRef={searchRef} compact />
+        <RefreshState state={state} t={t} />
+      </div>
+    </>
   )
 }
 
@@ -201,10 +211,11 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
   const rootRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const feedsRef = useRef<HTMLDivElement>(null)
+  // The two openers: their presses toggle a panel, they are not a click away.
+  const feedTriggerRef = useRef<HTMLButtonElement>(null)
+  const moreRef = useRef<HTMLSpanElement>(null)
   const [feedsOpen, setFeedsOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const width = useElementWidth(rootRef)
-  const wide = width >= 680
   // Always one hook call: the host that provides the tab hook is optional, but
   // the call cannot be. A fallback hook keeps the order fixed either way.
   const tabInfo = (typeof useTabInfo === 'function' ? useTabInfo : useNoTabInfo)()
@@ -212,61 +223,32 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
   useMount(controller)
   useKeyboard(controller, searchRef, rootRef, visible)
   usePopoverFocus(feedsRef, feedsOpen)
-
-  // The list keeps at least 320px for the article, so the stored width is
-  // clamped to this Surface's own width instead of only to its global range.
-  const wideListW = clamp(state.listW, LIST_MIN, Math.max(LIST_MIN, width - 325))
-
-  const feedLabel = state.feedId ? controller.feedTitle(state.feedId) : t('feed.all')
-  const fetchRunning = !!jobOf(state, 'fetch')?.running
+  useOutsideClose(feedsRef, feedsOpen, function () { setFeedsOpen(false) }, feedTriggerRef)
 
   return (
-    <div className="gf gf-railpage" ref={rootRef}>
-      <div className="gf-rail-bar">
-        <button
-          type="button"
-          className="gf-feed-trigger"
-          aria-haspopup="dialog"
-          aria-expanded={feedsOpen}
-          onClick={function () { setFeedsOpen(!feedsOpen); setMenuOpen(false) }}
-        >
-          <span className="name">{feedLabel}</span>
-          <Chevron open={feedsOpen} />
-        </button>
-        <IconButton
-          icon={<IconRefreshOutlineRegular size={16} />}
-          label={fetchRunning ? t('status.running') : t('action.fetchHint')}
-          spin={fetchRunning}
-          disabled={state.busy.fetch || fetchRunning}
-          onClick={function () { void controller.runAction('fetch') }}
-        />
-        <IconButton
-          icon={<IconEllipsisOutlineRegular size={16} />}
-          label={t('action.more')}
-          hasPopup="dialog"
-          expanded={menuOpen}
-          onClick={function () { setMenuOpen(!menuOpen); setFeedsOpen(false) }}
-        />
-      </div>
-      <div className="gf-rail-bar2">
-        <FilterTabs filter={state.filter} controller={controller} t={t} compact />
-        <SearchBox controller={controller} t={t} value={state.query} inputRef={searchRef} compact />
-        <RefreshState state={state} t={t} />
-      </div>
+    <div
+      className="gf gf-railpage"
+      ref={rootRef}
+    >
+      <RailBar
+        state={state}
+        controller={controller}
+        t={t}
+        searchRef={searchRef}
+        feedsOpen={feedsOpen}
+        menuOpen={menuOpen}
+        onToggleFeeds={function () { setFeedsOpen(!feedsOpen); setMenuOpen(false) }}
+        onToggleMenu={function () { setMenuOpen(!menuOpen); setFeedsOpen(false) }}
+        feedTriggerRef={feedTriggerRef}
+        moreRef={moreRef}
+      />
       {state.loadError
         ? <div className="gf-banner">{t('status.banner', { error: state.loadError })}</div>
         : null}
       {state.status === 'error' && !state.items.length
         ? <ErrorState state={state} controller={controller} t={t} />
         : (
-          <RailBody
-            state={state}
-            controller={controller}
-            t={t}
-            wide={wide}
-            listW={wideListW}
-            total={rootRef.current ? rootRef.current.clientWidth : width}
-          />
+          <RailBody state={state} controller={controller} t={t} />
         )}
       {feedsOpen
         ? (
@@ -296,6 +278,7 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
             controller={controller}
             t={t}
             onClose={function () { setMenuOpen(false) }}
+            anchorRef={moreRef}
           />
         )
         : null}

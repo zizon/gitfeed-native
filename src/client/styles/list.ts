@@ -83,6 +83,9 @@ export const LIST = `
   right: 0;
   z-index: 3;
 }
+/* With an article open the top edge belongs to its bar: a section head that
+   sticks would sit over the article it is not the head of. */
+.gf-listpane[data-article-open] .gf-group { position: static; }
 
 /* A section whose unread rows have all been read: kept on screen only so
    nothing moved under the pointer, and now on its way out. */
@@ -246,14 +249,35 @@ export const LIST = `
   line-height: 18px;
 }
 
-.gf-article { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
-.gf-article-top {
-  flex: none;
+/* The article is a block in the list's flow, not a pane of its own: it sits
+   between the rows, so the row it belongs to stays above it and the rows after
+   it stay in the scroller the reader is already using. */
+.gf-article {
+  position: relative;
+  display: block;
+  padding: 2px 0 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+}
+/* One bar, drawn once. It spans the row's width like the block it belongs to,
+   and it follows the reader: pinned to the top of the scroll while the piece is
+   being read, and handed to the foot once its end is in view, where the reader
+   would otherwise have to scroll back up to act on it. */
+.gf-article-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px 6px 10px;
+  padding: 6px 20px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.gf-listpane[data-article-end] .gf-article-bar {
+  /* The bar's own row, up from the scrollport's bottom edge. */
+  top: calc(var(--gf-view-h, 100vh) - var(--gf-art-bar, 41px));
 }
 .gf-article-meta {
   flex: 1;
@@ -284,8 +308,16 @@ export const LIST = `
 @media (hover: hover) {
   .gf-article-open:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
-.gf-article-scroll { flex: 1; min-height: 0; overflow: auto; padding: 20px 24px 72px; }
+/* The bar's own row is kept at the end of the body: when the bar moves to the
+   foot it rests under the last line rather than over it. */
+.gf-article-content { padding: 14px 20px calc(10px + var(--gf-art-bar, 41px)); }
+/* A line's length, not the column's width, is what the text is read at: the
+   article takes the rows' width, and what is left over becomes its margin. */
+.gf-article-measure { max-width: 760px; margin-inline: auto; }
 .gf-article h1 { margin: 0 0 14px; font-size: 20px; line-height: 28px; font-weight: 600; }
+/* The bar closes the piece the way it opened it: the same row, at the other
+   end, so star and mark are in reach after the last line instead of a scroll
+   back up to the top. */
 .gf-article h1 a { color: inherit; text-decoration: none; }
 @media (hover: hover) {
   .gf-article h1 a:hover { text-decoration: underline; }
@@ -374,6 +406,9 @@ export const LIST = `
 
 .gf-railpage { }
 .gf-rail-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px 4px; }
+/* The ⋯ and its panel: the wrapper is the anchor the outside-click test knows,
+   so pressing the button is a toggle rather than a press outside the panel. */
+.gf-rail-more { display: inline-flex; flex: none; }
 .gf-rail-bar2 { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
 .gf-refresh-state {
   flex: none;
@@ -413,23 +448,12 @@ export const LIST = `
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 0;
 }
-/* The list stays mounted under an open article, so closing one puts the reader
-   back on the rows they left. Drawn above the list's floating mark bar (30) and
-   below the popovers (40); the article's own float stacks inside this box. */
-.gf-rail-body { flex: 1 1 auto; min-height: 0; display: flex; position: relative; }
-.gf-rail-body > .gf-listpane { flex: 1 1 auto; min-width: 0; }
-.gf-rail-article {
-  position: absolute;
-  inset: 0;
-  z-index: 35;
-  display: flex;
-  background: var(--dsw-alias-bg-base);
-}
-.gf-rail-body.split > .gf-listpane.wide {
-  flex: 0 0 var(--gf-list, 340px);
-  border-right: 0.5px solid var(--dsw-alias-border-l1);
-}
-.gf-wide-article { flex: 1 1 auto; min-width: 0; display: flex; min-height: 0; }
+/* The list stays mounted while an article is open, so closing one puts the
+   reader back on the rows they left: the article is drawn in the list's own
+   flow, under the row it belongs to, and the scroller never changes hands. */
+.gf-rail-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.gf-rail-body > .gf-listpane { flex: 1 1 auto; min-height: 0; }
+.gf-article-slot { position: relative; }
 
 /* Placement only: the menu material, radius, and elevation come from the
    shared MenuSurface. */
@@ -444,6 +468,20 @@ export const LIST = `
   flex-direction: column;
 }
 .gf .gf-popover .gf-feedrail { flex: 1 1 auto; border-right: 0; background: transparent; min-height: 0; }
+/* The rail's own panel is a fixed column under the ⋯ that opened it, not a
+   sheet stretched across the Surface: on a wide Sidebar a sheet puts every
+   label and its control at opposite edges and the settings stop reading as
+   rows. */
+.gf .gf-rail-menu {
+  top: 40px;
+  right: 8px;
+  left: auto;
+  width: 320px;
+  max-width: calc(100% - 16px);
+  max-height: min(70%, 620px);
+  overflow: auto;
+  padding: 4px 0 6px;
+}
 .gf-prefs-wrap { position: relative; display: flex; }
 .gf .gf-prefs { top: 34px; right: 0; left: auto; width: 288px; max-height: none; }
 .gf-prefrow {
@@ -462,15 +500,16 @@ export const LIST = `
 .gf-menubtn {
   justify-content: flex-start;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
-  border-radius: var(--dsw-radius-md);
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--dsw-radius-sm);
   font-size: 13px;
   line-height: 20px;
+  gap: 8px;
 }
 .gf-menu-row { display: flex; align-items: center; gap: 8px; width: 100%; }
 .gf-menu-count { margin-inline-start: auto; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
-.gf-menu-label { padding: 6px 8px 2px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 15px; font-weight: 500; }
+.gf-menu-label { padding: 10px 8px 2px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 15px; font-weight: 500; }
 .gf-menu-info {
   padding: 2px 8px 6px;
   color: var(--dsw-alias-label-tertiary);
@@ -480,7 +519,7 @@ export const LIST = `
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.gf-menu-sep { height: 0.5px; margin: 4px 8px; background: var(--dsw-alias-border-l2); }
+.gf-menu-sep { height: 0.5px; margin: 6px 8px; background: var(--dsw-alias-border-l1); }
 
 .gf-tab-title { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -490,7 +529,6 @@ export const LIST = `
 @media (max-width: 760px) {
   .gf-toolbar { padding: 8px 10px; }
   .gf-brand-name { font-size: 18px; }
-  .gf-articlepane { min-width: 260px; }
   .gf-feedrail { flex-basis: 180px; }
 }
 `

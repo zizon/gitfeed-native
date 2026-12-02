@@ -4,8 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from '../react.js'
 import type { ReactMouseEvent } from '../react.js'
 import {
   IconCheckOutlineRegular,
-  IconChevronLeftOutlineRegular,
-  IconChevronRightOutlineRegular,
   IconCloseOutlineRegular,
   IconCopyOutlineRegular,
   IconRightUpOutlineRegular,
@@ -16,7 +14,6 @@ import type { ArticleProps, ClientState, Controller } from '../types.js'
 import type { Translate } from '../locales.js'
 import type { Feed } from '../../shared/types.js'
 import { folderNames } from '../derive.js'
-import { EmptyArticle } from './Placeholders.js'
 import { IconButton } from './Controls.js'
 import { FolderMenu } from './FolderMenu.js'
 import { IconFolder, IconStar, IconUnreadDot } from '../icons.js'
@@ -42,31 +39,27 @@ function CopyLinkButton({ href, t }: { href: string; t: Translate }) {
 }
 
 /**
- * The article's metadata row: where it came from, its actions, and where to read
- * it in the original. The source is named beside these, which is why a source can
- * be moved from here while the article is open.
+ * The article's bar: where it came from, its actions, and where to read it in
+ * the original. The source is named beside these, which is why a source can be
+ * moved from here while the article is open. The block spans the row's width, so
+ * the bar does too: the reading measure is the text's, not the chrome's. The
+ * same bar frames the piece at both ends.
+ * @param props - the snapshot, its commands, the frame class, and the words.
  */
-function ArticleTopBar({ state, controller, t, compact, feed, host, starred, unread, meta }: {
+function ArticleBar({ className, state, controller, t, meta, feed, host, starred, unread }: {
+  className: string
   state: ClientState
   controller: Controller
   t: Translate
-  compact?: boolean
+  meta: string
   feed: Feed | null | undefined
   host: string | null
   starred: boolean
   unread: boolean
-  meta: string[]
 }) {
   return (
-    <div className="gf-article-top">
-      {compact ? (
-        <IconButton
-          icon={<IconChevronLeftOutlineRegular size={16} />}
-          label={t('action.back')}
-          onClick={function () { controller.closeArticle() }}
-        />
-      ) : null}
-      <div className="gf-article-meta">{meta.join(' · ')}</div>
+    <div className={className}>
+      <div className="gf-article-meta">{meta}</div>
       <div className="gf-article-actions">
         {/* The source is named in the metadata line right beside this, so the
             article is where a source is moved while it is being read. */}
@@ -99,8 +92,8 @@ function ArticleTopBar({ state, controller, t, compact, feed, host, starred, unr
           active={starred}
           onClick={function () { controller.toggleStar() }}
         />
-        {/* The mark reads as what the article is now: a filled dot for an unread
-            piece, an empty ring once it has been read. */}
+        {/* The mark reads as what the article is now: a filled dot for an
+            unread piece, an empty ring once it has been read. */}
         <IconButton
           icon={<IconUnreadDot size={16} filled={unread} />}
           label={t('action.markUnread')}
@@ -121,13 +114,11 @@ function ArticleTopBar({ state, controller, t, compact, feed, host, starred, unr
             {t('action.openOriginal')}
           </a>
         ) : null}
-        {compact ? null : (
-          <IconButton
-            icon={<IconCloseOutlineRegular size={16} />}
-            label={t('action.close')}
-            onClick={function () { controller.closeArticle() }}
-          />
-        )}
+        <IconButton
+          icon={<IconCloseOutlineRegular size={16} />}
+          label={t('action.close')}
+          onClick={function () { controller.closeArticle() }}
+        />
       </div>
     </div>
   )
@@ -171,20 +162,14 @@ function ArticleBody({ html, t, onImage }: {
   )
 }
 
-export function Article({ state, controller, t, compact }: ArticleProps) {
+export function Article({ state, controller, t }: ArticleProps) {
   const item = state.byId.get(state.current || '')
-  const itemId = item ? item.id : ''
   const itemSummary = item ? item.summary : ''
-  const scrollRef = useRef<HTMLDivElement>(null)
-  /** The body image the reader opened, held by address so the pane can change under it. */
+  /** The body image the reader opened, held by address so the article can change under it. */
   const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null)
   // The lightbox re-arms its listeners on every new callback, so a stable one
   // keeps a preview that the reader is looking at from being torn down.
   const closeZoom = useCallback(function () { setZoom(null) }, [])
-  // Past the opening of the article the reading flow matters more than the
-  // metadata, so a compact "next" control follows the viewport instead of
-  // sitting at the top of the pane.
-  const [deep, setDeep] = useState(false)
   const feed = item ? state.feedMap.get(item.feed) : null
   const host = item && item.link && /^https?:/i.test(item.link) ? item.link : null
   const base = host || (feed && feed.siteUrl) || window.location.href
@@ -192,23 +177,10 @@ export function Article({ state, controller, t, compact }: ArticleProps) {
     return sanitize(itemSummary || '', base)
   }, [itemSummary, base])
 
-  useEffect(function () {
-    const el = scrollRef.current
-    if (!el) return
-    // React reuses the scroller when the open row changes, so a new article
-    // would otherwise open at the previous one's depth with its float control
-    // already showing.
-    el.scrollTop = 0
-    setDeep(false)
-    setZoom(null)
-    const onScroll = function () { setDeep(el.scrollTop > 240) }
-    el.addEventListener('scroll', onScroll, { passive: true })
-    return function () { el.removeEventListener('scroll', onScroll) }
-  }, [itemId])
-
-  if (!item) {
-    return compact ? null : <EmptyArticle t={t} />
-  }
+  // The block is only drawn for a row this list holds, and a row only exists
+  // for an item the archive answered with, so there is nothing to draw without
+  // one.
+  if (!item) return null
 
   const starred = state.starred.has(item.id)
   const unread = !state.read.has(item.id)
@@ -217,19 +189,9 @@ export function Article({ state, controller, t, compact }: ArticleProps) {
   meta.push(fmtDate(item.date))
   if (item.author) meta.push(`${t('article.by')} ${item.author}`)
 
-  const topBar = (
-    <ArticleTopBar
-      state={state}
-      controller={controller}
-      t={t}
-      compact={compact}
-      feed={feed}
-      host={host}
-      starred={starred}
-      unread={unread}
-      meta={meta}
-    />
-  )
+  // The bar is drawn once. The list pins it to the top of the scroll while the
+  // piece is being read, and hands it to the bottom once its end is in view, so
+  // the source and the actions are where the reader is without a second copy.
 
   /**
    * The body is feed HTML, so the click is delegated: a link keeps its own
@@ -244,40 +206,33 @@ export function Article({ state, controller, t, compact }: ArticleProps) {
     setZoom({ src: image.getAttribute('src') || '', alt: image.getAttribute('alt') || '' })
   }
 
-  const scroller = (
-    <div className="gf-article-scroll" ref={scrollRef}>
-      <h1>
-        {host
-          ? <a href={host} target="_blank" rel="noopener noreferrer">{item.title || t('article.untitled')}</a>
-          : (item.title || '(untitled)')}
-      </h1>
-      <ArticleBody html={html} t={t} onImage={openImage} />
-    </div>
-  )
-
-  // Past the opening of the piece, offer the next article where the reader
-  // already is instead of asking them to scroll back up to the metadata row.
-  const nextFloat = deep
-    ? (
-      <div className="gf-readfloat">
-        <button
-          type="button"
-          className="gf-markfloat-main gf-nextbtn"
-          title={t('action.next')}
-          onClick={function () { controller.move(1) }}
-        >
-          <span className="gf-markfloat-label">{t('action.next')}</span>
-          <IconChevronRightOutlineRegular size={14} />
-        </button>
-      </div>
-    )
-    : null
-
   return (
-    <div className={`gf-article${compact ? ' compact' : ''}`}>
-      {topBar}
-      {scroller}
-      {nextFloat}
+    <div className="gf-article">
+      <ArticleBar
+        className="gf-article-bar"
+        state={state}
+        controller={controller}
+        t={t}
+        meta={meta.join(' · ')}
+        feed={feed}
+        host={host}
+        starred={starred}
+        unread={unread}
+      />
+      {/* The list's scroller is the article's scroller: the body is laid out in
+          the flow, so reading runs on past it into the rows below. The block is
+          as wide as the rows, but a line is read by its length, so the text
+          keeps a measure and that width stays its margin. */}
+      <div className="gf-article-content">
+        <div className="gf-article-measure">
+          <h1>
+            {host
+              ? <a href={host} target="_blank" rel="noopener noreferrer">{item.title || t('article.untitled')}</a>
+              : (item.title || '(untitled)')}
+          </h1>
+          <ArticleBody html={html} t={t} onImage={openImage} />
+        </div>
+      </div>
       {zoom
         ? (
           <ImageLightbox

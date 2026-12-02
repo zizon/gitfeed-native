@@ -6,7 +6,7 @@
 
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { GroupBy } from '../shared/types.js'
-import { DEFAULT_LIST, DEFAULT_RAIL } from './constants.js'
+import { DEFAULT_RAIL } from './constants.js'
 
 /** The display preferences the reader keeps between visits. */
 export interface Prefs {
@@ -24,7 +24,6 @@ export interface Prefs {
   /** Folder disclosure by name: a folder the reader opened or closed by hand. */
   folderOpen: Record<string, boolean>
   railW: number
-  listW: number
   /**
    * Whether the source list is collapsed. A hidden panel keeps `railW`, so
    * bringing it back restores the width the reader chose.
@@ -43,7 +42,6 @@ const LEGACY = {
   showDigest: 'gitfeed.showDigest',
   folderOpen: 'gitfeed.folders',
   railW: 'gitfeed.railW',
-  listW: 'gitfeed.listW',
 } as const
 
 function defaults(): Prefs {
@@ -55,7 +53,6 @@ function defaults(): Prefs {
     interestOrder: null,
     folderOpen: {},
     railW: DEFAULT_RAIL,
-    listW: DEFAULT_LIST,
     railHidden: false,
   }
 }
@@ -78,9 +75,56 @@ function asGroupBy(raw: string | null): GroupBy | null {
   return raw === 'none' || raw === 'folder' || raw === 'feed' ? raw : null
 }
 
-function asWidth(raw: string | null, fallback: number): number {
+/** A stored number, or the fallback when the entry is not one. */
+function asNumber(raw: unknown, fallback: number): number {
   const value = Number(raw)
   return Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+/** A stored switch: `null` stays "no explicit choice". */
+function asStoredBool(raw: unknown): boolean | null {
+  return typeof raw === 'boolean' ? raw : null
+}
+
+/**
+ * The whole snapshot this version reads, from whatever the browser stored.
+ *
+ * The store rehydrates the entry wholesale, so a key a later version added is
+ * simply absent on an existing reader, and a key a version dropped is still
+ * there: the snapshot is validated and rebuilt rather than trusted.
+ * @param raw - the parsed entry, or null when there is none.
+ * @returns the snapshot, or null when the entry is not an object.
+ */
+function restore(raw: unknown): Prefs | null {
+  if (!raw || typeof raw !== 'object') return null
+  const saved = raw as Partial<Prefs>
+  return {
+    groupBy: typeof saved.groupBy === 'string' ? asGroupBy(saved.groupBy) : null,
+    hideEmpty: asStoredBool(saved.hideEmpty),
+    markOnScroll: asStoredBool(saved.markOnScroll),
+    showDigest: asStoredBool(saved.showDigest),
+    interestOrder: asStoredBool(saved.interestOrder),
+    folderOpen: saved.folderOpen && typeof saved.folderOpen === 'object' ? saved.folderOpen : {},
+    railW: asNumber(saved.railW, DEFAULT_RAIL),
+    railHidden: saved.railHidden === true,
+  }
+}
+
+/** The browser's stored entry: its text, and what it parses to. */
+interface StoredEntry {
+  raw: string
+  value: unknown
+}
+
+/** The browser's stored snapshot, or null when the key holds nothing. */
+function stored(): StoredEntry | null {
+  const raw = read(KEY)
+  if (raw === null) return null
+  try {
+    return { raw: raw, value: JSON.parse(raw) }
+  } catch {
+    return { raw: raw, value: undefined }
+  }
 }
 
 function asFolders(raw: string | null): Record<string, boolean> {
@@ -110,8 +154,7 @@ function legacy(): { prefs: Prefs; keys: string[] } | null {
       // has no entry for it, and the default is the behaviour it wants.
       interestOrder: null,
       folderOpen: asFolders(read(LEGACY.folderOpen)),
-      railW: asWidth(read(LEGACY.railW), DEFAULT_RAIL),
-      listW: asWidth(read(LEGACY.listW), DEFAULT_LIST),
+      railW: asNumber(read(LEGACY.railW), DEFAULT_RAIL),
       // The collapsed panel arrived with the snapshot: a legacy reader had no
       // way to hide it, so it starts shown.
       railHidden: false,
@@ -134,17 +177,28 @@ export function createPrefs(): ReturnType<typeof createSnapshotStore<Prefs>> {
     seeded === null ? defaults() : seeded.prefs,
     { persist: { name: KEY } },
   )
-  if (seeded !== null) {
+  const entry = stored()
+  const saved = entry === null ? null : restore(entry.value)
+  if (saved !== null) {
+    // Committing the validated snapshot as a new object also persists the keys
+    // this version added, which the stored one cannot carry.
+    store.set(saved)
+  } else if (entry !== null) {
+    // The key holds something this version cannot read as a snapshot — `null`,
+    // a number, a string. The store rehydrated it whole, so it is replaced by a
+    // snapshot before a surface reads a field off it.
+    store.set(defaults())
+  } else if (seeded !== null) {
     // The store persists from its change notification, which fires only when the
     // snapshot identity moves: commit the seed as a new object, before the
     // legacy entries go, or a reload reads defaults.
     store.set(Object.assign({}, store.getSnapshot()))
-    for (const key of seeded.keys) {
-      try {
-        localStorage.removeItem(key)
-      } catch {
-        // The seeded values are already in the snapshot; a stale entry is inert.
-      }
+  }
+  for (const key of seeded === null ? [] : seeded.keys) {
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // The seeded values are already in the snapshot; a stale entry is inert.
     }
   }
   return store

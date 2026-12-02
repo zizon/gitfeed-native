@@ -21,7 +21,7 @@ import {
   markCountsOf,
 } from './derive.js'
 import type { ReaderView } from './derive.js'
-import { LIST_MAX, LIST_MIN, RAIL_MAX, RAIL_MIN } from './constants.js'
+import { RAIL_MAX, RAIL_MIN } from './constants.js'
 import { messageOf } from '../shared/errors.js'
 import type { Prefs, PrefsStore } from './prefs.js'
 import { createTransport } from './transport.js'
@@ -80,7 +80,6 @@ function initialUi(saved: Prefs, groupBy: GroupBy | null, railHidden: boolean): 
     interestOrder: saved.interestOrder,
     folderOpen: saved.folderOpen,
     railW: clamp(saved.railW, RAIL_MIN, RAIL_MAX),
-    listW: clamp(saved.listW, LIST_MIN, LIST_MAX),
     railHidden: railHidden,
     listEpoch: 0,
     busy: {},
@@ -222,13 +221,13 @@ function apiOf(rec: ControllerRecord): Controller {
     setInterestOrder: function (value) { setInterestOrder(rec, value) },
     digest: function (item) { return digestOf(rec, item) },
     releaseSticky: function (ids) { releaseSticky(rec, ids) },
-    trimSticky: function (ids) { trimSticky(rec, ids) },
-    releaseHeld: function () { releaseHeld(rec) },
+    trimSticky: function (ids) { return trimSticky(rec, ids) },
+    releaseHeld: function () { return releaseHeld(rec) },
     setHold: function (value) { setHold(rec, value) },
     heldCount: function () { return heldCount(rec) },
     countInView: function () { return countInView(rec) },
     setFolderOpen: function (name, open) { setFolderOpen(rec, name, open) },
-    setWidths: function (patch) { setWidths(rec, patch) },
+    setRailWidth: function (width) { setRailWidth(rec, width) },
     setRailHidden: function (hidden) { setRailHidden(rec, hidden) },
     addFeed: function (url, folder) { return rec.transport.addFeed(url, folder) },
     importOpml: function (opml, replace) { return rec.transport.importOpml(opml, replace) },
@@ -365,19 +364,24 @@ function searchFor(rec: ControllerRecord, needle: string): void {
     // A newer query was typed while this one was answered.
     if (seq !== rec.searchSeq || controller.signal.aborted) return
     if (rec.ui.query.trim() !== needle) return
-    setUi(rec, { searchIds: new Set(ids) })
+    setUi(rec, { searchIds: { query: needle, ids: new Set(ids) } })
     bumpList(rec)
   }).catch(function (err: unknown) {
     // A cancelled query says nothing: the rec.reader already moved on.
     if (seq !== rec.searchSeq || controller.signal.aborted) return
     toast(rec, rec.t('toast.failed', { error: messageOf(err) }), true)
-    setUi(rec, { searchIds: new Set() })
+    setUi(rec, { searchIds: { query: needle, ids: new Set<string>() } })
     bumpList(rec)
   })
 }
 
 function digestOf(rec: ControllerRecord, item: Item): string {
-  const key = `${item.id}:${item.summary ? item.summary.length : 0}`
+  // The summary is the only input the digest has, so it is the key: a body that
+  // arrives for the open article replaces the summary in place, and a length is
+  // not a content — two summaries of the same size would serve each other's
+  // text. The strings are the ones the items already hold, so the map costs its
+  // entries, not copies of the bodies.
+  const key = item.summary || ''
   let text = rec.digestCache.get(key)
   if (text === undefined) {
     text = digestText(item.summary)
@@ -438,8 +442,10 @@ function clearSticky(rec: ControllerRecord): void {
    * rows. The list calls this once the viewport is back at the top, where new
    * rows are what the rec.reader expects to find.
    */
-function releaseHeld(rec: ControllerRecord): void {
-  if (rec.transport.releaseHeld()) bumpList(rec)
+function releaseHeld(rec: ControllerRecord): boolean {
+  if (!rec.transport.releaseHeld()) return false
+  bumpList(rec)
+  return true
 }
 
 /**
@@ -487,9 +493,10 @@ function releaseSticky(rec: ControllerRecord, ids: string[]): void {
    * skipped when nothing was actually held, so a scroll over rows that never
    * stuck costs nothing.
    */
-function trimSticky(rec: ControllerRecord, ids: string[]): void {
-  if (!rec.transport.release(ids)) return
+function trimSticky(rec: ControllerRecord, ids: string[]): boolean {
+  if (!rec.transport.release(ids)) return false
   bumpList(rec)
+  return true
 }
 
 function bumpList(rec: ControllerRecord) {
@@ -507,9 +514,13 @@ function ensureBody(rec: ControllerRecord, id: string): void {
   if (!item || !item.bodyChars || item.bodyChars <= item.summary.length) return
   if (rec.bodyRequests.has(id)) return
   rec.bodyRequests.add(id)
+  // The answer describes the model it was asked for: a model that moved while
+  // it was in flight carries its own row, and an older body would replace it.
+  const asked = rec.data.itemsVersion
   rec.transport.body(id).then(function (full) {
     rec.bodyRequests.delete(id)
     if (!full) return
+    if (rec.data.itemsVersion !== asked) return
     const before = rec.data
     if (!before.byId.has(id)) return
     const row = Object.assign({}, full)
@@ -752,19 +763,16 @@ function setFolderOpen(rec: ControllerRecord, name: string, open: boolean): void
   setUi(rec, { folderOpen: Object.assign({}, rec.prefs.getSnapshot().folderOpen) })
 }
 
-function setWidths(rec: ControllerRecord, patch: { railW?: number; listW?: number }): void {
-  const next: { railW?: number; listW?: number } = {}
-  if (typeof patch.railW === 'number' && Number.isFinite(patch.railW)) {
-    const railW = clamp(Math.round(patch.railW), RAIL_MIN, RAIL_MAX)
-    next.railW = railW
-    rec.prefs.update(function (draft) { draft.railW = railW })
-  }
-  if (typeof patch.listW === 'number' && Number.isFinite(patch.listW)) {
-    const listW = clamp(Math.round(patch.listW), LIST_MIN, LIST_MAX)
-    next.listW = listW
-    rec.prefs.update(function (draft) { draft.listW = listW })
-  }
-  if (Object.keys(next).length) setUi(rec, next)
+/**
+ * The source list's divider writes its width here, clamped to the stored range.
+ * @param rec - the controller's record.
+ * @param width - the width the drag asked for, in px.
+ */
+function setRailWidth(rec: ControllerRecord, width: number): void {
+  if (typeof width !== 'number' || !Number.isFinite(width)) return
+  const railW = clamp(Math.round(width), RAIL_MIN, RAIL_MAX)
+  rec.prefs.update(function (draft) { draft.railW = railW })
+  setUi(rec, { railW: railW })
 }
 
 function setRailHidden(rec: ControllerRecord, hidden: boolean): void {

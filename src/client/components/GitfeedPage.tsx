@@ -13,13 +13,12 @@ import {
   Tooltip,
   focusWithoutRing,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { DEFAULT_LIST, DEFAULT_RAIL, LIST_MAX, LIST_MIN, RAIL_MAX, RAIL_MIN } from '../constants.js'
+import { DEFAULT_RAIL, RAIL_MAX, RAIL_MIN } from '../constants.js'
 import { useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../hooks.js'
 import type { ClientState, Controller, GitfeedPageProps } from '../types.js'
 import type { Translate } from '../locales.js'
 import { clamp } from '../util.js'
 import { IconRss } from '../icons.js'
-import { Article } from './Article.js'
 import { FeedRail } from './FeedRail.js'
 import { ItemList } from './ItemList.js'
 import { FILTER_PANEL_ID, FilterTabs, filterTabId, SearchBox } from './FilterBar.js'
@@ -60,7 +59,7 @@ function SourcePane({ state, controller, t, foldSettled, spineRef, onResizeStart
               aria-orientation="vertical"
               title={t('action.resize')}
               onPointerDown={onResizeStart}
-              onDoubleClick={function () { controller.setWidths({ railW: DEFAULT_RAIL }) }}
+              onDoubleClick={function () { controller.setRailWidth(DEFAULT_RAIL) }}
             />
           </>
         )}
@@ -83,14 +82,20 @@ function SourcePane({ state, controller, t, foldSettled, spineRef, onResizeStart
   )
 }
 
-/** The page's working area: the source list, the rows, and the open article. */
+/**
+ * The page's working area: the source list, and the list beside it.
+ *
+ * The article is not a pane of its own. It opens in the list's flow under the
+ * row it belongs to, so the reader keeps the rows around it and the scroller
+ * never changes hands; closing it puts the rows back where they were.
+ */
 function PageBody({ state, controller, t, foldSettled, spineRef, startResize }: {
   state: ClientState
   controller: Controller
   t: Translate
   foldSettled: boolean
   spineRef: RefObject<HTMLDivElement | null>
-  startResize: (which: 'rail' | 'list') => (event: React.PointerEvent) => void
+  startResize: (event: React.PointerEvent) => void
 }) {
   return (
     <div className="gf-body">
@@ -104,34 +109,17 @@ function PageBody({ state, controller, t, foldSettled, spineRef, startResize }: 
         t={t}
         foldSettled={foldSettled}
         spineRef={spineRef}
-        onResizeStart={startResize('rail')}
+        onResizeStart={startResize}
       />
       {/* The filter tabs name this pane as the panel they switch. */}
       <div
-        className={`gf-listpanel${state.current ? '' : ' wide'}`}
+        className="gf-listpanel"
         id={FILTER_PANEL_ID}
         role="tabpanel"
         aria-labelledby={filterTabId(state.filter)}
       >
-        <ItemList state={state} controller={controller} t={t} wide={!state.current} />
+        <ItemList state={state} controller={controller} t={t} />
       </div>
-      {state.current
-        ? (
-          <>
-            <div
-              className="gf-splitter"
-              role="separator"
-              aria-orientation="vertical"
-              title={t('action.resize')}
-              onPointerDown={startResize('list')}
-              onDoubleClick={function () { controller.setWidths({ listW: DEFAULT_LIST }) }}
-            />
-            <div className="gf-articlepane">
-              <Article state={state} controller={controller} t={t} />
-            </div>
-          </>
-        )
-        : null}
     </div>
   )
 }
@@ -165,41 +153,39 @@ function useFold(state: ClientState, spineRef: RefObject<HTMLDivElement | null>)
   return foldSettled
 }
 
-/** A pointer drag on one splitter, clamped to what the two panes may take. */
+/**
+ * A pointer drag on the source list's divider. The list keeps at least 360px of
+ * the page's width, so the drag is clamped to this Surface's own width as well
+ * as to the stored range.
+ * @param state - the reader's snapshot.
+ * @param controller - its commands.
+ * @param rootRef - the page, whose width is the room the two panes share.
+ * @returns whether a drag is running, and the handler that starts one.
+ */
 function usePaneResize(
   state: ClientState, controller: Controller, rootRef: RefObject<HTMLDivElement | null>,
-): { dragging: boolean; startResize: (which: 'rail' | 'list') => (event: React.PointerEvent) => void } {
+): { dragging: boolean; startResize: (event: React.PointerEvent) => void } {
   /** A rail drag writes widths at pointer cadence; the pane must not ease them. */
   const [dragging, setDragging] = useState(false)
 
-  function startResize(which: 'rail' | 'list') {
-    return function (event: React.PointerEvent) {
-      event.preventDefault()
-      const startX = event.clientX
-      const start = which === 'rail' ? state.railW : state.listW
-      const total = rootRef.current ? rootRef.current.clientWidth : 1200
-      // A hidden rail occupies nothing, so the list may grow by its width; the
-      // pane's own width is kept for when it comes back.
-      const rail = state.railHidden ? 0 : state.railW
-      if (which === 'rail') setDragging(true)
-      function move(moveEvent: PointerEvent) {
-        const delta = moveEvent.clientX - startX
-        if (which === 'rail') {
-          controller.setWidths({ railW: clamp(start + delta, RAIL_MIN, Math.min(RAIL_MAX, total - 520)) })
-        } else {
-          controller.setWidths({ listW: clamp(start + delta, LIST_MIN, Math.min(LIST_MAX, total - rail - 340)) })
-        }
-      }
-      function up() {
-        window.removeEventListener('pointermove', move)
-        window.removeEventListener('pointerup', up)
-        window.removeEventListener('pointercancel', up)
-        if (which === 'rail') setDragging(false)
-      }
-      window.addEventListener('pointermove', move)
-      window.addEventListener('pointerup', up)
-      window.addEventListener('pointercancel', up)
+  function startResize(event: React.PointerEvent) {
+    event.preventDefault()
+    const startX = event.clientX
+    const start = state.railW
+    const total = rootRef.current ? rootRef.current.clientWidth : 1200
+    setDragging(true)
+    function move(moveEvent: PointerEvent) {
+      controller.setRailWidth(clamp(start + (moveEvent.clientX - startX), RAIL_MIN, Math.min(RAIL_MAX, total - 360)))
     }
+    function up() {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setDragging(false)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   return { dragging: dragging, startResize: startResize }
@@ -385,10 +371,7 @@ export function GitfeedPage({ controller, t, useReader }: GitfeedPageProps) {
     <div
       ref={rootRef}
       className="gf gf-page"
-      style={{
-        '--gf-rail': `${state.railW}px`,
-        '--gf-list': `${state.listW}px`,
-      } as CSSProperties}
+      style={{ '--gf-rail': `${state.railW}px` } as CSSProperties}
       data-dragging={dragging || undefined}
     >
       <PageToolbar

@@ -78,34 +78,18 @@ export const PANES = `
 }
 .gf-listpane {
   position: relative;
-  flex: 0 0 var(--gf-list, 430px);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-right: 0.5px solid var(--dsw-alias-border-l1);
-}
-.gf-listpane.wide { flex: 1 1 auto; border-right: 0; }
-/* The filter tabs control the list, so the list is the panel they name: the
-   wrapper carries that identity and the width the pane used to carry. */
-.gf-listpanel {
-  display: flex;
-  flex: 0 0 var(--gf-list, 430px);
-  min-width: 0;
-  min-height: 0;
-  border-right: 0.5px solid var(--dsw-alias-border-l1);
-}
-.gf-listpanel.wide { flex: 1 1 auto; border-right: 0; }
-.gf-listpanel > .gf-listpane { flex: 1 1 auto; border-right: 0; }
-.gf-articlepane {
-  position: relative;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  min-width: 300px;
+  min-width: 0;
   min-height: 0;
-  background: var(--dsw-alias-bg-base);
+  /* The article's bar: one row of controls, and the room the block keeps for
+     it at its foot when the bar moves there. */
+  --gf-art-bar: 41px;
 }
+/* The filter tabs control the list, so the list is the panel they name: the
+   wrapper carries that identity and the width the pane used to carry. */
+.gf-listpanel { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; }
 
 .gf-rail-head {
   flex: none;

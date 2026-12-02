@@ -19,9 +19,15 @@ let keyboardSeq = 0
  */
 function dialogOwnsKeys(anchor: HTMLElement | null): boolean {
   if (isBehindModal(anchor)) return true
-  // A non-modal dialog counts too: it holds the keyboard it just took when it
-  // focused its first control. Any dialog that does not contain the reader
-  // covers it; asking only the first match would answer with an outer surface.
+  // A dialog that has the focus owns the keyboard, even when it sits inside the
+  // reader's own root: the settings panel is deliberately not modal (the list
+  // behind it answers the pointer so a switch shows its effect at once), but
+  // the letters the reader would otherwise spend on the rows belong to the
+  // controls it just focused.
+  const active = document.activeElement
+  if (active !== null && active.closest(`${modalSelector}, [role="dialog"]`) !== null) return true
+  // A dialog that does not contain the reader covers it; asking only the first
+  // match would answer with an outer surface.
   const covering = document.querySelectorAll(`${modalSelector}, [role="dialog"]`)
   for (const dialog of covering) {
     if (anchor === null || !dialog.contains(anchor)) return true
@@ -85,11 +91,16 @@ export function useOutsideClose(
   ref: RefObject<HTMLElement | null>,
   active: boolean,
   onClose: () => void,
+  ignore?: RefObject<HTMLElement | null>,
 ): void {
   useEffect(function () {
     if (!active) return
     const onPointer = function (event: PointerEvent) {
-      if (ref.current && !ref.current.contains(event.target as Node)) onClose()
+      const target = event.target as Node | null
+      // The control that opened the panel is not outside it: closing on the
+      // press would let the release's own click re-open what the press closed.
+      if (ignore && ignore.current && target && ignore.current.contains(target)) return
+      if (ref.current && target && !ref.current.contains(target)) onClose()
     }
     const onKey = function (event: KeyboardEvent) {
       if (event.key !== 'Escape') return
@@ -104,7 +115,7 @@ export function useOutsideClose(
       document.removeEventListener('pointerdown', onPointer, true)
       document.removeEventListener('keydown', onKey)
     }
-  }, [active, ref, onClose])
+  }, [active, ref, onClose, ignore])
 }
 
 export function useKeyboard(

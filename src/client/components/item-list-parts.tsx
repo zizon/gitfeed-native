@@ -1,7 +1,7 @@
 /** The list's rendered pieces: rows, headers, chrome, and the mark bar. */
 
-import { useState } from '../react.js'
-import type { ReactNode, RefObject } from '../react.js'
+import { useLayoutEffect, useRef, useState } from '../react.js'
+import type { CSSProperties, ReactNode, RefObject } from '../react.js'
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -16,6 +16,7 @@ import type { GroupBy, Item } from '../../shared/types.js'
 import type { Translate } from '../locales.js'
 import { fmtTime } from '../util.js'
 import { IconStar } from '../icons.js'
+import { Article } from './Article.js'
 import { EmptyState, IconButton } from './Controls.js'
 import { FolderMenu } from './FolderMenu.js'
 
@@ -372,6 +373,50 @@ function leavingOf(index: number, finishedSet: Set<string>, groupFloor: number[]
   return header.kind === 'group' && finishedSet.has(header.group.key)
 }
 
+/**
+ * The open article, drawn in the list's own flow under its row.
+ *
+ * Its height is the block's, not a number this file chose: the rows after it are
+ * placed from what the article actually took, and the observer reports the
+ * measure again when an image lands or the width changes. The reader can close
+ * it from its top bar or leave it where it is; either way the rows around it
+ * stay in the flow and the scroller keeps its place.
+ * @param props.itemId - the item the block belongs to, so a measure is filed
+ *   against the article that produced it.
+ * @param props.state - the reader's snapshot.
+ * @param props.controller - its commands.
+ * @param props.t - the translate seat.
+ * @param props.onHeight - receives the measured height, in whole pixels.
+ */
+function InlineArticle({ itemId, state, controller, t, onHeight }: {
+  itemId: string
+  state: ClientState
+  controller: Controller
+  t: Translate
+  onHeight: (id: string, height: number) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(function () {
+    const el = ref.current
+    if (!el) return
+    const report = function () {
+      // The list positions from whole pixels; a fractional block would leave the
+      // rows after it a half pixel out of step.
+      onHeight(itemId, Math.ceil(el.getBoundingClientRect().height))
+    }
+    report()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(report)
+    observer.observe(el)
+    return function () { observer.disconnect() }
+  }, [itemId, onHeight])
+  return (
+    <div className="gf-article-slot" ref={ref}>
+      <Article state={state} controller={controller} t={t} />
+    </div>
+  )
+}
+
 export function listRowsOf(input: {
   slice: Entry[]
   band: ReturnType<typeof windowOf>
@@ -385,9 +430,22 @@ export function listRowsOf(input: {
   pendingUnsub: string | null
   onPending: (id: string | null) => void
   showDigest: boolean
+  onArticleHeight: (id: string, height: number) => void
 }): ReactNode[] {
   return input.slice.map(function (entry, offset) {
     const gone = leavingOf(input.band.start + offset, input.finishedSet, input.groupFloor, input.entries) ? ' gf-fade' : ''
+    if (entry.kind === 'article') {
+      return (
+        <InlineArticle
+          key={entry.key}
+          itemId={entry.itemId}
+          state={input.state}
+          controller={input.controller}
+          t={input.t}
+          onHeight={input.onArticleHeight}
+        />
+      )
+    }
     if (entry.kind === 'group') {
       return (
         <div key={entry.key} className={`gf-group${gone}`}>
@@ -518,7 +576,7 @@ export function placeholderOf({ state, count, paneClass, header, t, rowH, digest
 
 export function ListBody({
   paneClass, header, markBar, viewportRef, onScroll, lead, trail, listRows, viewportH,
-  pinned, finishedSet, groupBy, state, controller, t, pendingUnsub, onPending,
+  pinned, finishedSet, groupBy, state, controller, t, pendingUnsub, onPending, articleEnd, articleOpen,
 }: {
   paneClass: string
   header: ReactNode
@@ -537,9 +595,18 @@ export function ListBody({
   t: Translate
   pendingUnsub: string | null
   onPending: (id: string | null) => void
+  /** Whether the open article's end is in view, which moves its bar to the foot. */
+  articleEnd: boolean
+  /** Whether an article is open at all, which yields the top edge to its bar. */
+  articleOpen: boolean
 }) {
   return (
-    <div className={paneClass}>
+    <div
+      className={paneClass}
+      data-article-open={articleOpen ? '' : undefined}
+      data-article-end={articleEnd ? '' : undefined}
+      style={{ '--gf-view-h': viewportH ? `${viewportH}px` : undefined } as CSSProperties}
+    >
       {header}
       <div className="gf-scrollwrap">
         <div className="gf-scroll" ref={viewportRef} onScroll={onScroll}>

@@ -52,11 +52,12 @@ export interface ReaderUi {
   filter: Filter
   query: string
   /**
-   * The ids the Host matched for the current query, or null while none has
-   * answered yet. The body text is the Host's to search; the reader filters by
-   * these ids.
+   * The ids the Host matched, filed with the query they answer: a set that
+   * described an older query is not an answer to the one in the box, and the
+   * list draws nothing for a query that has no answer yet. The body text is the
+   * Host's to search; the reader filters by these ids.
    */
-  searchIds: Set<string> | null
+  searchIds: { query: string; ids: Set<string> } | null
   feedId: string | null
   current: string | null
   groupBy: GroupBy | null
@@ -67,7 +68,6 @@ export interface ReaderUi {
   interestOrder: boolean | null
   folderOpen: Record<string, boolean>
   railW: number
-  listW: number
   /** Whether the source list is collapsed; its width is kept for when it isn't. */
   railHidden: boolean
   listEpoch: number
@@ -115,8 +115,12 @@ export interface Controller {
   dismissToast(): void
   /** Let go of rows a section the reader finished was holding on screen. */
   releaseSticky(ids: string[]): void
-  /** Let go of rows a scroll left behind, rebuilding only if it held any. */
-  trimSticky(ids: string[]): void
+  /**
+   * Let go of rows a scroll left behind.
+   * @returns whether that rebuilt the list, so the caller can leave the rest of
+   *   its decisions to the pass the rebuild runs.
+   */
+  trimSticky(ids: string[]): boolean
   /**
    * Tell the reader whether a surface is showing a list it wants held still.
    * A refresh lands its rows on a list that has none, and holds them for one
@@ -125,8 +129,11 @@ export interface Controller {
   setHold(value: boolean): void
   /** How many rows a refresh is holding back until the reader asks for them. */
   heldCount(): number
-  /** Let the arrivals a refresh held back land, rebuilding if it added rows. */
-  releaseHeld(): void
+  /**
+   * Let the arrivals a refresh held back land.
+   * @returns whether that rebuilt the list.
+   */
+  releaseHeld(): boolean
   /** How many rows the current view has, counted from the archive. */
   countInView(): number
   markGroup(key: string): void
@@ -139,7 +146,8 @@ export interface Controller {
   setInterestOrder(value: boolean): void
   digest(item: Item): string
   setFolderOpen(name: string, open: boolean): void
-  setWidths(patch: { railW?: number; listW?: number }): void
+  /** The source list's width, as its divider's drag writes it. */
+  setRailWidth(width: number): void
   /** Collapse or show the source list; the choice is a preference. */
   setRailHidden(hidden: boolean): void
   addFeed(url: string, folder: string): Promise<boolean>
@@ -221,11 +229,8 @@ export interface FeedRailProps extends SlotProps {
 
 export interface ItemListProps extends SlotProps {
   state: ClientState
-  compact?: boolean
-  wide?: boolean
 }
 
 export interface ArticleProps extends SlotProps {
   state: ClientState
-  compact?: boolean
 }
