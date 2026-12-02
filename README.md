@@ -14,10 +14,10 @@ there is no server-side job to arm. The reference notes are in
 
 ## What it looks like
 
-The panel: folders on the left, one line per item with its digest, and the
-article beside them. The folder list is a panel of the page, not the page
-itself: the panel toggle in its own header folds it, the rows and the article
-take the width it gives up, and folded it leaves a 32px spine with the same
+The panel: folders on the left, then the list — a line per item with its digest,
+and the open article in place under its row. The folder list is a panel of the
+page, not the page itself: the panel toggle in its own header folds it, the list
+takes the width it gives up, and folded it leaves a 32px spine with the same
 toggle at the top — the shape the app's own sidebar uses, one level down. The
 fold eases on the app's own curve: the list keeps the width it was laid out at
 while the pane clips it and fades it out, the spine arrives when that fade is
@@ -118,10 +118,16 @@ same detail in its tooltip.
 All surfaces share one client controller and one Host API, so read state and the
 selected article stay consistent if both are open.
 
-The main panel is the three-pane layout. The right Sidebar page is a single
-pane until its tab is wide (680px or more, for example in fullscreen), where it
-splits into list and article: drag the divider between them to resize, and
-double-click it to reset. The width is stored with the main page's list width.
+Both surfaces read the same way: the source list on the left, and beside it one
+list. An article does not get a pane — it opens in that list, under the row it
+belongs to, at the rows' width, and the rows carry on below it. One scroll, so
+reading never changes hands: the piece opens where the reader is, the list's
+place is kept, and the rows after it are the next things to read. One bar carries
+the source and the actions: it pins to the top of the scroll while the piece is
+being read, and moves to the foot once its end is in view — so the close, the
+star, and the rest are where the reader is, never twice. `Esc` closes it too, and
+the rows come back the way they were. Which row is open is not remembered between
+visits: the list starts closed.
 
 ## Install
 

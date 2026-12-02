@@ -72,8 +72,14 @@ not carry its own theme setting.
   mark unread, copy its link, open original. An image in the body opens at size
   in the app's lightbox rather than leaving the reader, and an image that fails
   to load is dropped instead of leaving its frame.
-  Past the opening of a piece a **Next →** control appears at the bottom of the
-  pane, so moving on does not mean scrolling back up.
+  It opens in the list's own flow, under its row, and the rows continue below
+  it, so moving on is simply scrolling on. One bar carries its source and its
+  actions: it stays at the top of the scroll while the piece is read, and moves
+  to the foot once the end is in view, so the row exists once and is always
+  where the reader is. It keeps its own row at the foot, so moving there never
+  covers the last line; while an article is open the list's own section heads
+  stop sticking, because the top edge belongs to the article's bar. `Esc`
+  closes it as well, and nothing is marked read on the way out.
 - **Two groups in the top bar**, separated where the object changes.
   **Refresh** reads the feeds — it fetches every subscription now, and the
   refresh age beside the branch is how stale that is. **Pull** and **Sync
@@ -99,19 +105,29 @@ not carry its own theme setting.
   shared store engine; the values in `config.json` are the defaults.
 - **Keyboard**: `j`/`k` move, `m` toggle read, `s` star, `o` open original,
   `/` search, `u` unread, `a` all, `Esc` close article then clear search/feed.
-  A dialog takes them all while it is up: the import dialog, the image lightbox,
-  and the reader's own popovers answer their keys, and `Esc` closes the dialog
-  rather than the page behind it. Bulk marking is deliberately not on a key.
+  A dialog owns them while it is up: the import dialog, the image lightbox, and
+  the reader's own panels — the display preferences and the rail's menu — take
+  the letters as soon as one of their controls has the focus, and `Esc` closes
+  the dialog rather than the page behind it. Those panels are still not modal:
+  the list behind them keeps answering the pointer, so a switch shows what it
+  does at once. Bulk marking is deliberately not on a key.
 
-Pane widths, the collapsed source list, and open folders are remembered per
-browser.
+The source list's width, the collapsed source list, and open folders are
+remembered per browser; which article is open is not.
 
 ## A list that does not move
 
 A refresh lands while someone is reading, so the list is built to absorb one.
-The Sidebar has one pane, so an open article is drawn over the list rather than
-in place of it: the list stays mounted and closing an article returns to the
-same rows at the same scroll position.
+An open article is added to the list's flow under its row rather than in place of
+it, in both surfaces: the rows above it keep their offset, the rows below move
+down by what the block took, and the scroller keeps its place. The block reports
+its own height — an image that lands later re-measures it — so the rows after it
+are placed from what the article actually took.
+
+Closing takes the block back out of the flow and gives exactly the part of it
+that sat above the viewport edge back out of the scroll offset, so the reader
+stays on the rows they were looking at. And a close is not a scroll: the rows it
+carries past the edge are not timed, so nothing is marked read on the way out.
 
 Three things follow from "nothing moves under the pointer". A row that has been
 read stays listed until something else rebuilds the list, so the header counts
@@ -135,6 +151,12 @@ An empty list has no spot to protect, so its arrivals land at once.
   recorded, before paint — so the text being read does not slide down the
   screen. If that entry is gone, the nearest entry that survived keeps the
   place the edge had.
+- **A filter is a new list.** Switching between Unread, All, and Starred (or
+  changing the search, the source, or the grouping) starts that list at its own
+  top instead of anchoring a row from the one being left. Read rows leave the
+  Unread list when the reader returns to it, so anchoring a list that just got
+  shorter could land the band past its end — on the gap before the end screen,
+  with nothing in it.
 - **Arrivals wait for the reader.** A fetch brings rows older than the newest
   ones on screen — feeds that were quiet for an hour deliver an hour's worth —
   so a new row lands *inside* the band being read, not only at its top, and
