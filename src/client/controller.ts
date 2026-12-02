@@ -333,6 +333,7 @@ function view(rec: ControllerRecord): ReaderView {
     feedId: rec.ui.feedId,
     stickyRead: rec.transport.sticky,
     heldArrivals: rec.transport.held,
+    current: rec.ui.current,
     uncategorized: rec.t('feed.uncategorized'),
   }
 }
@@ -343,7 +344,7 @@ function getList(rec: ControllerRecord): Item[] {
   // state version is not part of the key, because it also moves for git and
   // schedule polling, and rebuilding the rows for those would hand the list
   // a fresh array on every quiet refresh.
-  const key = [rec.ui.filter, rec.ui.query, rec.ui.feedId || '', rec.ui.listEpoch].join('\u0000')
+  const key = [rec.ui.filter, rec.ui.query, rec.ui.feedId || '', rec.ui.listEpoch, rec.ui.current || ''].join('\u0000')
   if (rec.listCache.key !== key) {
     rec.listCache = { key: key, items: listOf(view(rec)) }
   }

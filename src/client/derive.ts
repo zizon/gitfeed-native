@@ -171,6 +171,8 @@ export interface ReaderView {
   stickyRead: ReadonlySet<string>
   /** Arrivals a refresh is holding back while the reader stays where they are. */
   heldArrivals: ReadonlySet<string>
+  /** The article the reader has open, if any: its row stays listed. */
+  current: string | null
   /** The localized label for a source that has no folder. */
   uncategorized: string
 }
@@ -191,7 +193,12 @@ export function listOf(view: ReaderView): Item[] {
     // it would have moved. Hiding it keeps the rows they are reading still;
     // the count still says it is there, because it counts the archive.
     if (view.heldArrivals.has(item.id)) return false
-    if (view.filter === 'unread' && view.read.has(item.id) && !view.stickyRead.has(item.id)) return false
+    // The open article's row is listed while the article is drawn under it. A
+    // refresh can move the read state under that row — a mark from another
+    // surface, a kept row the trim released — and the block must not be taken
+    // out from under the reader by a filter it is no longer subject to.
+    if (view.filter === 'unread' && view.read.has(item.id)
+      && !view.stickyRead.has(item.id) && item.id !== view.current) return false
     if (view.filter === 'starred' && !view.starred.has(item.id)) return false
     if (view.feedId && item.feed !== view.feedId) return false
     if (query && !matchedText(view, item.id)) return false

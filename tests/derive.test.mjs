@@ -67,6 +67,7 @@ if (esbuild === undefined) {
         feedId: null,
         stickyRead: none,
         heldArrivals: none,
+        current: null,
         uncategorized: 'Uncategorized',
       }, patch)
     }
@@ -81,6 +82,17 @@ if (esbuild === undefined) {
     ok(
       ids(listOf(view({ heldArrivals: new Set(['a2']) }))) === 'a1,b1,b2',
       'a row a refresh is holding back stays out of the list',
+    )
+    // A refresh can move the read state under the row the article is drawn in
+    // (a mark from another surface, a kept row the trim released): the block
+    // must not lose the row it is drawn under.
+    ok(
+      ids(listOf(view({ read: new Set(['a1']), current: 'a1' }))) === 'a1,a2,b1,b2',
+      'the open article keeps its row when a refresh marks it under the reader',
+    )
+    ok(
+      ids(listOf(view({ read: new Set(['a1']), current: 'a1', filter: 'starred', starred: new Set(['b2']) }))) === 'b2',
+      'and only its own list keeps it',
     )
     ok(
       ids(listOf(view({ filter: 'starred', starred: new Set(['b2']) }))) === 'b2',

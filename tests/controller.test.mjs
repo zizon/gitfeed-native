@@ -307,6 +307,23 @@ if (engine === undefined || esbuild === undefined) {
     ok(ids(still).includes('r4'), 'at the top the held row lands', ids(still))
     ok(still.getList().length === 4, 'and the list is whole again', still.getList().length)
 
+    // --- the open article's row is not taken out from under it ---
+    // A refresh can move the read state under the row the block is drawn in: a
+    // mark from another surface, or a keep released by the trim. The reader is
+    // reading that block; losing its row would take the block with it.
+    host.items = [item('k1', 'Open one'), item('k2', 'Open two')]
+    host.read = []
+    host.starred = []
+    const keeping = createController(t, createPrefs())
+    await loaded(keeping)
+    keeping.select('k1')
+    await sleep(0)
+    ok(ids(keeping).join(',') === 'k1,k2', 'the row stays listed while the article is open', ids(keeping))
+    keeping.trimSticky(['k1'])
+    ok(ids(keeping).join(',') === 'k1,k2', 'a trim that releases the kept row leaves the open row listed', ids(keeping))
+    keeping.select(null)
+    ok(ids(keeping).join(',') === 'k2', 'closing gives the read row back to its filter', ids(keeping))
+
     // --- a list on screen is a position to protect, top or not ---
     // The surface says it is showing a list; the transport holds whatever a
     // refresh brings. The top is the place that used to be special-cased, and
