@@ -12,10 +12,18 @@ import { finish, lib, ok } from './harness.mjs'
 
 const { runFetch } = await import(lib('host', 'fetch.js'))
 
+/**
+ * Every item carries this date, so it also picks the month shard the run
+ * writes. It sits two days back rather than on a fixed day: the run keeps only
+ * the last `keepMonths` of items, so a pinned date would eventually be pruned
+ * and the write this suite waits for would never happen.
+ */
+const ITEM_DATE = new Date(Date.now() - 2 * 86400000).toUTCString()
+
 const feed = function (title) {
   return `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title>
   <item><title>${title} one</title><link>https://example.com/${title}/1</link><guid>${title}-1</guid>
-  <pubDate>Wed, 05 Nov 2026 10:00:00 GMT</pubDate><description>a body</description></item>
+  <pubDate>${ITEM_DATE}</pubDate><description>a body</description></item>
 </channel></rss>`
 }
 
@@ -49,7 +57,7 @@ ok(fast < slow, 'the feed that answered first is judged first, not in file order
 ok(fast < write && slow < write, 'and both verdicts exist before the one write', { slow, write, lines })
 ok(write !== -1, 'the run writes once for the month, not once per feed', lines.filter((line) => line.includes('write ')))
 
-const month = new Date().toISOString().slice(0, 7)
+const month = new Date(ITEM_DATE).toISOString().slice(0, 7)
 const rows = readFileSync(path.join(root, '.local', 'items', `${month}.ndjson`), 'utf8')
   .split('\n').filter(Boolean).map((line) => JSON.parse(line))
 ok(rows.length === 2, 'the single append carries both feeds\' rows', rows.length)

@@ -14,10 +14,11 @@ export function lib(...parts) {
 }
 
 /**
- * React, ReactDOM, and jsdom for the render suites: this package's own
- * devDependencies first (CI installs them), then a DSH checkout's copies for a
- * machine that builds against the Harness sources.
- * @returns the three module locations, or null when neither is available.
+ * React, ReactDOM, and jsdom for the render suites. They come from this
+ * package's own devDependencies, which is the pair the release compiles and
+ * tests against; a checkout's store belongs to the Harness, so borrowing it
+ * would render the suites on a version nobody declared.
+ * @returns the three module locations, or null when they are not installed.
  */
 export function domModules() {
   const require = createRequire(path.join(repoRoot, 'package.json'))
@@ -28,12 +29,7 @@ export function domModules() {
       jsdomEntry: require.resolve('jsdom'),
     }
   } catch {
-    const checkout = process.env.DSH_CHECKOUT || path.join(os.homedir(), 'deepseek-harness')
-    const reactDir = path.join(checkout, 'node_modules', '.pnpm', 'react@18.3.1', 'node_modules', 'react')
-    const domDir = path.join(checkout, 'node_modules', '.pnpm', 'react-dom@18.3.1_react@18.3.1', 'node_modules', 'react-dom')
-    const jsdomEntry = path.join(checkout, 'node_modules', 'jsdom', 'lib', 'api.js')
-    if (!existsSync(reactDir) || !existsSync(domDir) || !existsSync(jsdomEntry)) return null
-    return { reactDir: reactDir, domDir: domDir, jsdomEntry: jsdomEntry }
+    return null
   }
 }
 

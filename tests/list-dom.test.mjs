@@ -56,6 +56,14 @@ if (esbuild === undefined || dom === null) {
       "export const IconCloseOutlineRegular = glyph('close')",
       "export const IconWarningOutlineRegular = glyph('warning')",
       "export const IconPanelLeftOutlineRegular = glyph('panel-left')",
+      "export const modalSelector = '[role=\"dialog\"][aria-modal=\"true\"], [data-menu-popup], [role=\"menu\"]'",
+      'export const DisclosureRow = (props) => React.createElement(\'div\', { className: props.className },',
+      "  React.createElement('div', null, React.createElement('div', {",
+      "    'data-disclosure-row': '', role: props.expandOnRowClick ? 'button' : undefined,",
+      "    'aria-expanded': props.expandOnRowClick ? props.open : undefined,",
+      '    onClick: props.expandOnRowClick ? props.onToggle : undefined,',
+      "  }, React.createElement('span', { className: props.titleClassName }, props.title)), props.headerAccessory),",
+      '  props.open ? props.children : null)',
       'export function isBehindModal() { return false }',
       "export const IconUploadOutlineRegular = glyph('upload')",
       "export const IconDownloadOutlineRegular = glyph('download')",
@@ -393,7 +401,7 @@ if (esbuild === undefined || dom === null) {
       // Folders and sources in the order they are drawn; the first three rows
       // are the fixed "All", "Add feed", and "Import OPML" entries every rail
       // has. Importing is a source-tree action, so it sits beside adding one.
-      const names = [...host.querySelectorAll('.gf-folder-name, .gf-feed .name')].map((el) => el.textContent)
+      const names = [...host.querySelectorAll('.gf-folder [data-disclosure-row], .gf-feed .name')].map((el) => el.textContent)
       const imports = names[2] === t('action.importExport')
       // The fold control is the page rail's, at its header corner; the compact
       // rail is the Sidebar's own popover, where the page's panels are not its

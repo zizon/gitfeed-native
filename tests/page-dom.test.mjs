@@ -33,9 +33,11 @@ function primitivesStub() {
     IconSlidersTwoOutlineRegular: 'sliders',
     IconPanelLeftOutlineRegular: 'panel',
     IconUploadOutlineRegular: 'upload',
+    IconCopyOutlineRegular: 'copy',
   }
   return [
     "import * as React from 'react'",
+    "import { createPortal } from 'react-dom'",
     'const button = (props) => React.createElement(\'button\', {',
     "  type: props.type || 'button', className: props.className, disabled: props.disabled,",
     "  title: props.title, 'aria-label': props['aria-label'], 'aria-pressed': props['aria-pressed'],",
@@ -56,15 +58,44 @@ function primitivesStub() {
     'export const Menu = (props) => (props.open',
     "  ? React.createElement('div', { className: props.className }, props.children)",
     '  : (props.anchor || null))',
-    'export const MenuSurface = (props) => React.createElement(\'div\', { className: props.className }, props.children)',
+    'export const MenuSurface = (props) => React.createElement(\'div\', {',
+    "  ref: props.ref, className: props.className, role: props.role, 'aria-modal': props['aria-modal'],",
+    "  'aria-label': props['aria-label'],",
+    '}, props.children)',
     'export const Tooltip = (props) => React.createElement(React.Fragment, null, props.children)',
     'export const Toast = () => null',
     'export const Modal = (props) => props.open',
     "  ? React.createElement('div', { className: props.className, role: 'dialog' }, props.children, props.footer)",
     '  : null',
     "export function fileSizeText(bytes) { return bytes + 'B' }",
+    'export const ImageLightbox = (props) => createPortal(',
+    "  React.createElement('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': props.labels.dialog },",
+    "    React.createElement('img', { src: props.src, alt: props.alt }),",
+    "    React.createElement('button', { type: 'button', 'aria-label': props.labels.close, onClick: props.onClose })),",
+    '  document.body)',
+    'export const SegmentedTabs = (props) => React.createElement(\'div\', {',
+    "  role: 'tablist', 'aria-label': props.label,",
+    '}, props.items.map((item) => React.createElement(\'button\', {',
+    "  key: item.value, type: 'button', role: 'tab', id: item.id,",
+    "  'aria-selected': item.value === props.value, 'aria-controls': item.panelId,",
+    '  onClick: () => props.onChange(item.value),',
+    '}, item.label)))',
+    "export const StateDot = (props) => React.createElement('span', { 'data-state': props.state })",
+    'export const DisclosureRow = (props) => React.createElement(\'div\', { className: props.className },',
+    "  React.createElement('div', null, React.createElement('div', {",
+    "    'data-disclosure-row': '', role: props.expandOnRowClick ? 'button' : undefined,",
+    "    'aria-expanded': props.expandOnRowClick ? props.open : undefined,",
+    '    onClick: props.expandOnRowClick ? props.onToggle : undefined,',
+    "  }, React.createElement('span', { className: props.titleClassName }, props.title)), props.headerAccessory),",
+    '  props.open ? props.children : null)',
+    'export function useClipboardCopy(text) {',
+    '  const [copied, setCopied] = React.useState(false)',
+    '  return { copied, onCopy: () => { globalThis.__gitfeedCopied = text; setCopied(true) } }',
+    '}',
     'export function focusWithoutRing(element) { if (element && element.focus) element.focus() }',
-    'export function isBehindModal() { return false }',
+    // The page asks whether a dialog owns the keyboard; the lane drives it.
+    "export const modalSelector = '[role=\"dialog\"][aria-modal=\"true\"], [data-menu-popup], [role=\"menu\"]'",
+    'export function isBehindModal() { return globalThis.__gitfeedBehindModal === true }',
     ...Object.entries(glyphs).map(([name, key]) => (
       `export const ${name} = () => React.createElement('svg', { 'data-glyph': ${JSON.stringify(key)} })`
     )),
@@ -107,6 +138,8 @@ if (esbuild === undefined || dom === null) {
     globalThis.Node = window.Node
     globalThis.Event = window.Event
     globalThis.MouseEvent = window.MouseEvent
+    // The article sanitizes feed HTML through DOMParser before it renders it.
+    globalThis.DOMParser = window.DOMParser
     globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window)
     globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window)
     globalThis.ResizeObserver = class {
@@ -126,7 +159,7 @@ if (esbuild === undefined || dom === null) {
 
     const t = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key)
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    const calls = { railHidden: [], widths: [], feeds: 0, actions: [] }
+    const calls = { railHidden: [], widths: [], feeds: 0, actions: [], toggles: 0, escapes: 0, filters: [], folders: [] }
 
     // The command surface the page and its panes reach for. Only what they
     // call while a page with no rows is on screen, plus the toggle under test.
@@ -141,13 +174,13 @@ if (esbuild === undefined || dom === null) {
         select() {},
         closeArticle() {},
         selectFeed() { calls.feeds += 1 },
-        setFilter() {},
+        setFilter(next) { calls.filters.push(next) },
         setQuery() {},
         move() {},
-        toggleRead() {},
+        toggleRead() { calls.toggles += 1 },
         toggleStar() {},
         openCurrent() {},
-        escape() {},
+        escape() { calls.escapes += 1 },
         markAll() {},
         markCounts() { return { results: 0, source: 0, folder: 0, all: 0, folderName: null } },
         markEverything() {},
@@ -168,7 +201,7 @@ if (esbuild === undefined || dom === null) {
         setShowDigest() {},
         setInterestOrder() {},
         digest() { return '' },
-        setFolderOpen() {},
+        setFolderOpen(name, next) { calls.folders.push([name, next]) },
         setWidths(patch) { calls.widths.push(patch) },
         setRailHidden(hidden) { calls.railHidden.push(hidden) },
         addFeed() { return Promise.resolve(true) },
@@ -281,6 +314,164 @@ if (esbuild === undefined || dom === null) {
       'the pane opens', opening && opening.className)
     ok(container.querySelector('.gf-feedrail') !== null, 'with its content mounted at once')
     ok(container.querySelector('.gf-spine') === null, 'and the spine gone')
+
+    // The preferences panel changes the rows behind it, so it stays a popover;
+    // what it must not do is advertise a dialog and then render a bare div.
+    const prefsButton = container.querySelector('.gf-toolbar button[aria-label="action.prefs"]')
+    ok(prefsButton !== null, 'the page bar offers the display preferences')
+    ok(prefsButton.getAttribute('aria-haspopup') === 'dialog',
+      'and says what it opens', prefsButton.getAttribute('aria-haspopup'))
+    // A click focuses the opener in a browser, which the restore below relies on.
+    await act(async function () { prefsButton.focus() })
+    await act(async function () {
+      prefsButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    const popover = container.querySelector('.gf-prefs')
+    ok(popover !== null, 'pressing it shows the panel')
+    ok(popover.getAttribute('role') === 'dialog' && popover.getAttribute('aria-label') === 'action.prefs',
+      'which names itself as the dialog the opener advertises',
+      popover.getAttribute('role') + '/' + popover.getAttribute('aria-label'))
+    ok(popover.getAttribute('aria-modal') === 'false', 'and stays a non-modal one', popover.getAttribute('aria-modal'))
+    ok(popover.contains(document.activeElement), 'the panel takes the focus it opened with',
+      document.activeElement && document.activeElement.getAttribute('aria-label'))
+    await act(async function () {
+      prefsButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(container.querySelector('.gf-prefs') === null, 'and pressing it again puts the panel away')
+    ok(document.activeElement === prefsButton, 'handing focus back to the control that opened it',
+      document.activeElement && document.activeElement.getAttribute('aria-label'))
+
+    // The reader owns its letters only while no dialog is up: a dialog covers
+    // the page, and Escape there closes the dialog, not the reader.
+    function press(key) {
+      return act(async function () {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { key: key, bubbles: true }))
+      })
+    }
+    await press('m')
+    ok(calls.toggles === 1, 'a letter reads the list when the page has the keyboard', calls.toggles)
+    await press('Escape')
+    ok(calls.escapes === 1, 'and Escape is the reader\'s while nothing covers it', calls.escapes)
+    globalThis.__gitfeedBehindModal = true
+    try {
+      await press('m')
+      await press('Escape')
+      ok(calls.toggles === 1 && calls.escapes === 1,
+        'a dialog takes them both while it is up', [calls.toggles, calls.escapes])
+    } finally {
+      globalThis.__gitfeedBehindModal = false
+    }
+    await press('m')
+    ok(calls.toggles === 2, 'and the list answers again once it closes', calls.toggles)
+
+    // The page's filter row is the app's tablist, and the list is the panel it
+    // names: one selected tab, one tab stop, and a panel that answers it.
+    const tablist = container.querySelector('[role="tablist"]')
+    ok(tablist !== null, 'the page draws its filters as the app tablist')
+    const tabButtons = tablist === null ? [] : [...tablist.querySelectorAll('[role="tab"]')]
+    ok(tabButtons.length === 3, 'with one tab per filter', tabButtons.length)
+    const selectedTab = tablist === null ? null : tablist.querySelector('[role="tab"][aria-selected="true"]')
+    ok(selectedTab !== null && selectedTab.textContent === 'filter.unread',
+      "the reader's own filter is the one selected", selectedTab && selectedTab.textContent)
+    const listPanel = container.querySelector('[role="tabpanel"]')
+    ok(listPanel !== null && selectedTab !== null && listPanel.id === selectedTab.getAttribute('aria-controls'),
+      'and the list is the panel that tab controls', listPanel && listPanel.id)
+    ok(listPanel !== null && selectedTab !== null && listPanel.getAttribute('aria-labelledby') === selectedTab.id,
+      'labelled by the tab that chose it', listPanel && listPanel.getAttribute('aria-labelledby'))
+    const allTab = tabButtons.find((tab) => tab.textContent === 'filter.all')
+    await act(async function () {
+      allTab.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(calls.filters.length === 1 && calls.filters[0] === 'all', 'choosing a tab asks for that filter', calls.filters)
+
+    // The status line marks each job with the app's state dot beside its words.
+    state = Object.assign({}, base, {
+      schedule: [{
+        id: 'fetch', label: '', enabled: true, intervalMs: 600000, nextDueAt: null,
+        lastRunAt: '2026-11-05T10:00:00.000Z', running: false,
+        last: { ok: true, at: '2026-11-05T10:00:00.000Z', detail: null }, error: null,
+      }],
+    })
+    await render()
+    const done = container.querySelector('.gf-status [data-state]')
+    ok(done !== null && done.getAttribute('data-state') === 'done',
+      'a finished fetch is marked done beside its cadence', done && done.getAttribute('data-state'))
+    state = Object.assign({}, base, {
+      schedule: [{
+        id: 'fetch', label: '', enabled: true, intervalMs: 600000, nextDueAt: null,
+        lastRunAt: null, running: true, last: null, error: null,
+      }],
+    })
+    await render()
+    ok(container.querySelector('.gf-status [data-state="ongoing"]') !== null,
+      'and a running one as ongoing')
+
+    // A folder head is the app's disclosure row: the same row the tool surfaces
+    // use, with the reader's count as its accessory.
+    const feed = {
+      id: 'f1', url: 'https://example.com/f.xml', title: 'One', folder: 'Research',
+      siteUrl: 'https://example.com',
+    }
+    state = Object.assign({}, base, {
+      feeds: [feed], feedMap: new Map([[feed.id, feed]]), hideEmpty: false,
+    })
+    await render()
+    const folder = container.querySelector('[data-disclosure-row]')
+    ok(folder !== null, 'a folder head is drawn as the app disclosure row')
+    ok(folder !== null && folder.textContent.includes('Research'), 'which names the folder', folder && folder.textContent)
+    ok(folder !== null && folder.getAttribute('role') === 'button' && folder.getAttribute('aria-expanded') === 'false',
+      'as one button that says whether the folder is open',
+      folder && folder.getAttribute('role') + '/' + folder.getAttribute('aria-expanded'))
+    await act(async function () {
+      folder.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(calls.folders.length === 1 && calls.folders[0][0] === 'Research' && calls.folders[0][1] === true,
+      'and asks for the folder to open', calls.folders)
+
+    // The open article is the page's third surface: an image in the feed HTML
+    // opens at size, and the address the article already shows can be copied.
+    const link = 'https://example.com/one'
+    const body = '<p>a body</p><img src="https://example.com/a.png" alt="A picture">'
+    const item = {
+      id: 'i1', feed: 'f1', title: 'One', link: link,
+      date: '2026-11-05T10:00:00.000Z', author: '', summary: body,
+    }
+    state = Object.assign({}, base, {
+      items: [item], byId: new Map([[item.id, item]]), current: item.id,
+    })
+    await render()
+    const image = container.querySelector('.gf-article-body img')
+    ok(image !== null, 'the article body renders the feed image')
+    await act(async function () {
+      image.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    const lightbox = document.querySelector('[role="dialog"][aria-modal="true"]')
+    const zoomed = lightbox === null ? null : lightbox.querySelector('img')
+    ok(zoomed !== null && zoomed.getAttribute('src') === 'https://example.com/a.png',
+      'clicking it opens the light box on that image', zoomed && zoomed.getAttribute('src'))
+    ok(zoomed !== null && zoomed.getAttribute('alt') === 'A picture', 'which carries the image\'s alt text')
+    ok(lightbox !== null && lightbox.getAttribute('aria-label') === 'image.preview',
+      'and the reader\'s own dialog name', lightbox && lightbox.getAttribute('aria-label'))
+    // The lightbox runs its own keyboard instead of registering a layer, so the
+    // page has to notice the dialog it rendered rather than only the app's own.
+    const beforeZoom = calls.toggles
+    await press('m')
+    ok(calls.toggles === beforeZoom, 'the light box takes the reader\'s letters while it is up', calls.toggles)
+    await act(async function () {
+      lightbox.querySelector('button[aria-label="action.close"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(document.querySelector('[role="dialog"][aria-modal="true"]') === null, 'and closing it returns the article')
+    await press('m')
+    ok(calls.toggles === beforeZoom + 1, 'with the page reading its keys again', calls.toggles)
+
+    const copyButton = container.querySelector('.gf-article-actions button[aria-label="action.copyLink"]')
+    ok(copyButton !== null, 'the article offers to copy its link')
+    await act(async function () {
+      copyButton.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    })
+    ok(globalThis.__gitfeedCopied === link, 'pressing it copies the article address', globalThis.__gitfeedCopied)
+    ok(container.querySelector('.gf-article-actions button[aria-label="action.copied"]') !== null,
+      'and the control says so while it holds')
 
     await act(async function () { root.unmount() })
   } finally {
