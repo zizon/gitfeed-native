@@ -470,7 +470,7 @@ interface, and a worked example are in
 | [`docs/jobs.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/jobs.md) | the runner contract, primitives, ratchet |
 | [`docs/list-state.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/list-state.md) | the item list's state machine (review, 2026-11-13) |
 | [`docs/async-api.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/async-api.md) | the async boundaries, surface by surface (review, 2026-11-09) |
-| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 review, and the 2026-11-09 client UI audit |
+| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 review, the 2026-11-09 client UI audit, and the 2026-12-08 review of the list's scroll and update machine |
 
 The published package contains the bundle halves and this README; the exact
 list, and what deliberately stays in the repository, are in

@@ -139,6 +139,10 @@ without the reader's act fixes this symptom too.
   ask for, which is the whole thing the model exists to prevent. The bar states
   the count and offers the control; the reader decides.
 
+A point-in-time review of this machinery — the state it keeps in four homes,
+what it gets wrong, and the order to cut it along — is in
+[`history/list-machine-2026-12-08.md`](history/list-machine-2026-12-08.md).
+
 ## Checks
 
 - `tests/window.test.mjs` — `scrollAfterRebuild`: unchanged rebuild, top, rows
