@@ -167,6 +167,41 @@ async function conflictResult(root: string, action: string): Promise<GitActionRe
 }
 
 /**
+ * The paths git reports as unmerged right now.
+ * @param root - checkout directory.
+ * @returns the paths, empty when the index is resolved.
+ */
+async function unmergedPaths(root: string): Promise<string[]> {
+  try {
+    const out = await runGit(root, ['diff', '--name-only', '--diff-filter=U'])
+    return out.split('\n').map(function (line) { return line.trim() }).filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * The answer for a pull whose own autostash could not be put back.
+ *
+ * `git pull --rebase --autostash` exits 0 in this state: the rebase finished,
+ * the reapply of the stash the pull made did not, and the tree is left with
+ * conflict markers in it. Answering `ok` there is how a mark quietly left the
+ * read set — the reapply's conflict is not a rebase in progress, so the
+ * conflict path below never saw it.
+ * @param root - checkout directory.
+ * @param action - `pull` or `sync`, for the message.
+ * @param files - the unmerged paths.
+ * @returns the failure to answer with.
+ */
+function autostashConflict(root: string, action: string, files: string[]): GitActionResult {
+  return {
+    ok: false,
+    action: action,
+    error: `gitfeed: ${root} could not reapply the changes it set aside around ${action} (${files.join(', ')}) — they are safe in the git stash; run \`git stash pop\` there, resolve the markers, and ${action} again`,
+  }
+}
+
+/**
  * Pull with a rebase, preserving uncommitted read state.
  * @param {string} root checkout directory.
  * @returns {Promise<{ok:boolean, action:string, output?:string, error?:string}>} settled result.
@@ -176,6 +211,8 @@ export async function pull(root: string): Promise<GitActionResult> {
   try {
     await requireRemote(root)
     const output = await runGit(root, ['pull', '--rebase', '--autostash'])
+    const stuck = await unmergedPaths(root)
+    if (stuck.length) return autostashConflict(root, 'pull', stuck)
     return { ok: true, action: 'pull', output: output.trim() }
   } catch (err) {
     // The rebase this pull started, not one the user was already resolving.
@@ -199,6 +236,8 @@ async function rebaseForSync(root: string): Promise<GitActionResult | null> {
   const rebasing = rebaseInProgress(root)
   try {
     await runGit(root, ['pull', '--rebase', '--autostash'])
+    const stuck = await unmergedPaths(root)
+    if (stuck.length) return autostashConflict(root, 'sync', stuck)
     return null
   } catch (err) {
     if (!rebasing && rebaseInProgress(root)) return await conflictResult(root, 'sync')
@@ -231,6 +270,25 @@ function hasShards(dir: string): boolean {
 export async function sync(root: string): Promise<GitActionResult> {
   try {
     await requireRemote(root)
+    // Never stage or commit on a checkout somebody else stopped in the middle
+    // of: `git add` resolves an unmerged path with whatever bytes the worktree
+    // holds (possibly the markers), and a commit made there sits on the
+    // rebase's detached HEAD, where `git rebase --abort` throws it away.
+    if (rebaseInProgress(root)) {
+      return {
+        ok: false,
+        action: 'sync',
+        error: `gitfeed: ${root} has a rebase in progress — finish it (\`git rebase --continue\`) or drop it (\`git rebase --abort\`), then Sync`,
+      }
+    }
+    const stuck = await unmergedPaths(root)
+    if (stuck.length) {
+      return {
+        ok: false,
+        action: 'sync',
+        error: `gitfeed: ${root} has unresolved conflicts in ${stuck.join(', ')} — resolve them, then Sync`,
+      }
+    }
     let hasHead = true
     try {
       await runGit(root, ['rev-parse', '--verify', 'HEAD'])

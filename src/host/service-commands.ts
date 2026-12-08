@@ -19,7 +19,7 @@ import { InputError, messageOf } from '../shared/errors.js'
 
 import { AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS, checkedIds } from './service-core.js'
 import type { ServiceRecord } from './service-core.js'
-import { fileVersion, invalidate, refresh, serialize, settings, snapshotNow, touch } from './service-snapshot.js'
+import { fileVersion, invalidate, refresh, serialize, settings, snapshotNow, touch, withCheckout } from './service-snapshot.js'
 
 
 async function setState(rec: ServiceRecord, file: string, ids: unknown, value: boolean): Promise<number> {
@@ -53,10 +53,21 @@ async function setState(rec: ServiceRecord, file: string, ids: unknown, value: b
   })
 }
 
+/**
+ * One write that must not land inside a pull's autostash round trip: the
+ * checkout lock first, then the write queue.
+ * @param rec - the service record.
+ * @param task - the write.
+ * @returns the task's value.
+ */
+function mutating<T>(rec: ServiceRecord, task: () => Promise<T>): Promise<T> {
+  return withCheckout(rec, function () { return serialize(rec, task) })
+}
+
 export async function mark(rec: ServiceRecord, ids: unknown, read: boolean): Promise<{ ok: boolean; changed: number; version: string }> {
   touch(rec)
   const clean = checkedIds(ids)
-  const changed = await setState(rec, rec.paths.read, clean, read)
+  const changed = await withCheckout(rec, function () { return setState(rec, rec.paths.read, clean, read) })
   // The git facts are left alone on purpose: a mark dirties the worktree, but
   // the sync job that the nudge below arms commits it and re-reads them, and
   // re-running `git status` on every scroll mark is a worse trade.
@@ -74,7 +85,7 @@ export async function mark(rec: ServiceRecord, ids: unknown, read: boolean): Pro
 export async function star(rec: ServiceRecord, ids: unknown, starred: boolean): Promise<{ ok: boolean; changed: number; version: string }> {
   touch(rec)
   const clean = checkedIds(ids)
-  const changed = await setState(rec, rec.paths.starred, clean, starred)
+  const changed = await withCheckout(rec, function () { return setState(rec, rec.paths.starred, clean, starred) })
   rec.live.star(clean, starred)
   if (changed > 0) {
     markWorktreeDirty(rec)
@@ -93,7 +104,7 @@ export async function attention(
   if (!id || id.length >= 64) throw new InputError('attention: item id is required')
   if (!source || source.length >= 200) throw new InputError('attention: feed id is required')
   const event: InterestEvent = { kind: kind, feed: source, item: id, at: new Date().toISOString() }
-  const recorded = await recordAttention(rec.paths.interest, event)
+  const recorded = await withCheckout(rec, function () { return recordAttention(rec.paths.interest, event) })
   // The log is committed reader state like a mark, so an act arms the same
   // sync; the debounce coalesces a sweep of selection into one commit.
   if (recorded) {
@@ -234,7 +245,7 @@ export async function addFeed(rec: ServiceRecord,
   // behind every other one: two subscribes at once would otherwise both read
   // the same list and the second would drop the first. Discovery is done
   // above, outside the queue, so a slow site does not hold it.
-  const entry = await serialize(rec, async function () {
+  const entry = await mutating(rec, async function () {
     const feeds = await readFeeds(rec.root)
     if (indexFeeds(feeds).has(normalizeUrl(resolved.url))) {
       throw new InputError(`already subscribed to ${resolved.url}`)
@@ -284,7 +295,7 @@ export async function removeFeed(rec: ServiceRecord, id: string | undefined): Pr
   if (!key) throw new InputError('feed id is required')
   // One queue for every subscription mutation and every mark, so the list and
   // the archive cannot interleave with another one.
-  await serialize(rec, async function () {
+  await mutating(rec, async function () {
     const feeds = await readFeeds(rec.root)
     const next = feeds.filter(function (f) { return f.id !== key })
     if (next.length === feeds.length) throw new InputError('no such feed')
@@ -306,7 +317,7 @@ export async function importOpml(rec: ServiceRecord, xml: string, replace: boole
   const document = (xml || '').trim()
   if (!document) throw new InputError('an OPML document is required')
   let addedIds: string[] = []
-  const summary = await serialize(rec, async function () {
+  const summary = await mutating(rec, async function () {
     const before = await readFeeds(rec.root)
     const beforeKeys = new Set(indexFeeds(before).keys())
     const result = await mergeOpml(rec.root, document, { replace: replace })
@@ -338,7 +349,7 @@ export async function setFeedFolder(rec: ServiceRecord, id: string | undefined, 
   // Same queue as every other subscription write: the list is
   // read-modify-write, so a move must not land on a list a subscribe is
   // still replacing.
-  const moved = await serialize(rec, async function () {
+  const moved = await mutating(rec, async function () {
     const feeds = await readFeeds(rec.root)
     const entry = feeds.find(function (f) { return f.id === key })
     if (!entry) throw new InputError('no such feed')

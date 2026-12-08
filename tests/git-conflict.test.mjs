@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pull, rebaseInProgress, sync } from '../lib/host/git.js'
+import { withCheckout } from '../lib/host/service-snapshot.js'
 import { finish, ok } from './harness.mjs'
 
 const base = mkdtempSync(path.join(os.tmpdir(), 'gitfeed-conflict-'))
@@ -86,6 +87,23 @@ ok(rebaseInProgress(second), 'the conflict is now in the user\'s hands')
 const during = await pull(second)
 ok(during.ok === false && rebaseInProgress(second), 'Pull does not abort a rebase it did not start')
 
+// --- and Sync refuses to commit on top of it ---
+// `git add` would resolve the unmerged path with whatever bytes the worktree
+// holds — the markers — and the commit would sit on the rebase's detached HEAD,
+// where the `git rebase --abort` the message recommends throws it away.
+const stoppedAt = git(second, ['log', '-1', '--format=%s']).trim()
+const halted = await sync(second)
+ok(
+  halted.ok === false && /rebase in progress/.test(halted.error || ''),
+  'Sync refuses a checkout that is mid-rebase', halted,
+)
+ok(rebaseInProgress(second), 'and leaves the rebase to the reader')
+ok(
+  git(second, ['log', '-1', '--format=%s']).trim() === stoppedAt,
+  'without committing anything on top of it',
+  git(second, ['log', '-1', '--format=%s']),
+)
+
 // --- resolving by hand, the way the message says, lets Sync work again ---
 writeFeeds(second, [feed('a'), feed('b'), feed('c')])
 git(second, ['add', 'feeds.json'])
@@ -106,6 +124,59 @@ const metaSync = await sync(second)
 ok(metaSync.ok === true && metaSync.committed === true, 'a change to the tracked meta file is committed', metaSync)
 const remoteMeta = git(second, ['show', 'origin/main:data/meta.json'])
 ok(remoteMeta.includes('checkedAt'), 'and it reaches the remote', remoteMeta.slice(0, 40))
+
+// --- one writer per checkout ---
+// A write that lands inside a pull's autostash round trip is invisible to git
+// and lost by the reapply, so the reader's writes and git take the same lock.
+const lock = { checkout: Promise.resolve() }
+const order = []
+let release = function () { /* replaced by the held task */ }
+const held = withCheckout(lock, function () {
+  order.push('git')
+  return new Promise(function (resolve) { release = resolve })
+})
+const queued = withCheckout(lock, async function () { order.push('mark') })
+await new Promise(function (resolve) { setTimeout(resolve, 0) })
+ok(order.join(',') === 'git', 'a second mutation waits for the one in flight', order)
+release()
+await held
+await queued
+ok(order.join(',') === 'git,mark', 'and runs after it', order)
+
+// --- a pull whose autostash reapply conflicts is reported, not answered ok ---
+// `git pull --rebase --autostash` exits 0 here: the rebase finished, the reapply
+// of the stash the pull made did not, and the tree is left with conflict
+// markers — which is not a rebase in progress, so the conflict path never sees
+// it. `readNdjson` skips lines it cannot parse, so answering ok would drop the
+// reader's mark in silence.
+const autoDir = path.join(base, 'autostash')
+git(base, ['init', '-q', '--bare', path.join(autoDir, 'remote.git')])
+const autoSeed = path.join(autoDir, 'seed')
+git(base, ['init', '-q', '-b', 'main', path.join(autoDir, 'seed')])
+makeTree(autoSeed)
+writeFileSync(path.join(autoSeed, 'data', 'read.ndjson'), '{"id":"x1"}\n{"id":"x2"}\n')
+git(autoSeed, ['add', '-A'])
+git(autoSeed, ['commit', '-qm', 'seed'])
+git(autoSeed, ['remote', 'add', 'origin', '../remote.git'])
+git(autoSeed, ['push', '-q', '-u', 'origin', 'main'])
+const autoRemote = path.join(autoDir, 'remote.git')
+git(autoRemote, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
+const autoSecond = path.join(autoDir, 'second')
+git(base, ['clone', '-q', autoRemote, autoSecond])
+git(autoSecond, ['config', 'user.email', 'test@example.com'])
+git(autoSecond, ['config', 'user.name', 'Gitfeed Test'])
+// The other machine rewrites the first line and pushes it.
+writeFileSync(path.join(autoSeed, 'data', 'read.ndjson'), '{"id":"x1b"}\n{"id":"x2"}\n')
+git(autoSeed, ['commit', '-qam', 'remote mark'])
+git(autoSeed, ['push', '-q'])
+// This machine has its own uncommitted change to the same line.
+writeFileSync(path.join(autoSecond, 'data', 'read.ndjson'), '{"id":"x1a"}\n{"id":"x2"}\n')
+const autoPulled = await pull(autoSecond)
+ok(
+  autoPulled.ok === false && /read\.ndjson/.test(autoPulled.error || ''),
+  'a pull whose autostash could not be reapplied names the file', autoPulled,
+)
+ok(git(autoSecond, ['stash', 'list']).includes('autostash'), 'and says where the changes it set aside are')
 
 rmSync(base, { recursive: true, force: true })
 finish()

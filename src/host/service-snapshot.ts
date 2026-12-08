@@ -31,6 +31,23 @@ export function serialize<T>(rec: ServiceRecord, task: () => Promise<T>): Promis
   return run
 }
 
+/**
+ * Run one mutation of the working tree with the checkout to itself: the reader's
+ * writes and git's stash/rebase/push never interleave.
+ *
+ * The order is always checkout, then the write queue — never the other way — so
+ * a read waiting in `serialize` cannot hold up a pull, and a pull cannot hold up
+ * a read longer than the git command itself.
+ * @param rec - the service record.
+ * @param task - the mutation.
+ * @returns the task's value.
+ */
+export function withCheckout<T>(rec: ServiceRecord, task: () => Promise<T>): Promise<T> {
+  const run = rec.checkout.then(task, task)
+  rec.checkout = run.then(chainStep, chainStep)
+  return run
+}
+
 export function touch(rec: ServiceRecord) {
   rec.runner.touch()
 }

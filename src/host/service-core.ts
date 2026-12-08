@@ -119,7 +119,16 @@ export interface ServiceRecord {
   searchTitles: string
   /** Per-row digest of the text the index holds, so a rewritten body re-indexes. */
   searchSig: Map<string, string>
+  /** Orders the service's reads and writes against each other. */
   writeQueue: Promise<void>
+  /**
+   * Orders whatever changes the working tree against git: the reader's writes
+   * (marks, stars, the interest log, the subscription list) and the pull/sync
+   * that stashes, rebases, and pushes it. A pull's autostash round trip is the
+   * one window where a write landing inside it is invisible to git and then
+   * lost by the reapply, so the two must never overlap.
+   */
+  checkout: Promise<void>
   disposed: boolean
   /** Stops a fetch run when the plugin unloads. */
   stopping: AbortController

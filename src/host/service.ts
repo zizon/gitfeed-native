@@ -14,7 +14,7 @@ import { pull as pullRemote, sync as syncRemote } from './git.js'
 import type { GitfeedOptions, ServiceRecord } from './service-core.js'
 import {
   archivedLengths, disarmProbe, fileVersion, frames, getState, gitInfo, invalidate, invalidateGit,
-  invalidateItems, itemBody, refresh, search, settings,
+  invalidateItems, itemBody, refresh, search, settings, withCheckout,
 } from './service-snapshot.js'
 import {
   addFeed, attention, checkCustomFeed, customFeeds, ensureLocalMeta, exportOpml, gitAction, importOpml,
@@ -49,6 +49,7 @@ export function createGitfeed(options: GitfeedOptions) {
     searchTitles: '',
     searchSig: new Map(),
     writeQueue: Promise.resolve(),
+    checkout: Promise.resolve(),
     disposed: false,
     stopping: new AbortController(),
     live: createLiveState(),
@@ -140,8 +141,10 @@ function bootstrap(rec: ServiceRecord): void {
     syncMinutes: rec.syncMinutes,
     maxIntervalMinutes: rec.syncMaxMinutes,
     gitInfo: gitInfo.bind(null, rec),
-    pull: function () { return pullRemote(rec.root) },
-    sync: function () { return syncRemote(rec.root) },
+    // The checkout lock is what keeps a pull's autostash from swallowing a mark
+    // that lands inside it: both sides of that race take this lock.
+    pull: function () { return withCheckout(rec, function () { return pullRemote(rec.root) }) },
+    sync: function () { return withCheckout(rec, function () { return syncRemote(rec.root) }) },
     version: fileVersion.bind(null, rec),
   }))
 }
