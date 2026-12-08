@@ -107,6 +107,39 @@ function root(extra = {}) {
   removeRoot(dir)
 }
 
+// 3b. A row the committed archive holds is repaired by the next sync. The
+// service fetches into `.local` and never writes the archive, so the body waits
+// in the machine-local queue instead of a cache copy shadowing the archive.
+{
+  const dir = root()
+  const { createHash } = await import('node:crypto')
+  const id = createHash('sha1').update('feed-a|post-1').digest('hex').slice(0, 16)
+  const month = new Date().toISOString().slice(0, 7)
+  const committed = path.join(dir, 'data', 'items', `${month}.ndjson`)
+  appendItem(path.join(dir, 'data', 'items'), {
+    id: id,
+    feed: 'feed-a',
+    title: 'One post',
+    link: 'https://example.com/one',
+    date: new Date().toISOString(),
+    summary: '<p>cut short</p>',
+  })
+  stubFetch(rss(BODY))
+  const run = await runFetch({ root: dir, dataDir: '.local' })
+  ok(run.fresh === 0, 'the known item is not added again', run.summary)
+  ok(run.repaired === 1, 'the fetch reports the repair it could not patch in place', run.repaired)
+  const queued = readRows(path.join(dir, '.local', 'repairs.ndjson'))
+  ok(queued.length === 1 && queued[0].id === id, 'the body waits in the machine-local queue', queued)
+  ok(queued[0].summary.length > 20000, 'with the longer body', queued[0].summary.length)
+  ok(!existsSync(path.join(dir, '.local', 'items', `${month}.ndjson`)),
+    'and the cache store is not given a shadow copy of it')
+  ok(readFileSync(committed, 'utf8').includes('cut short'), 'the committed archive is left for the sync')
+  const again = await runFetch({ root: dir, dataDir: '.local' })
+  ok(again.repaired === 0, 'a second pass has nothing left to queue', again.repaired)
+  ok(readRows(path.join(dir, '.local', 'repairs.ndjson')).length === 1, 'and the queue did not grow')
+  removeRoot(dir)
+}
+
 // 4. A repair lands in the shard the row actually lives in.
 // The feed dates the item in the current month, but the archived copy was
 // written months ago; the repair has to follow the row, not the feed's date.

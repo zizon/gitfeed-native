@@ -81,7 +81,7 @@ export async function statusForTool(rec: ServiceRecord) {
     folders.set(name, (folders.get(name) || 0) + 1)
   }
   return {
-    repo: rec.root,
+    repo: rec.config.root,
     version: version,
     feeds: data.feeds.length,
     folders: Array.from(folders.entries())
@@ -92,7 +92,7 @@ export async function statusForTool(rec: ServiceRecord) {
     starred: data.starred.length,
     failingFeeds: data.feeds.filter(function (f) { return !!f.error }).length,
     git: await currentGit(rec, true),
-    schedule: await rec.runner.status(),
-    allowGit: rec.allowGit,
+    schedule: await rec.life.runner.status(),
+    allowGit: rec.config.allowGit,
   }
 }

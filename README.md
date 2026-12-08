@@ -192,8 +192,8 @@ reader mounts with an empty inbox instead of an error, and runs
 feeds.json             {"feeds": []}
 config.json            fetch/reader defaults
 data/meta.json         {}
-data/read.ndjson       (empty)
-data/starred.ndjson    (empty)
+data/marks.ndjson      (empty)
+data/schema.json       {"version": 2} — the root's shape, migrated by Sync   (the root's shape; Sync migrates it)
 data/interest.ndjson   (empty — the attention log; see "The order of the sources")
 .gitattributes         union-merge rules for read/starred/interest/item lines
 .gitignore             .local/ and friends
@@ -209,9 +209,11 @@ for a root other than `~/gitfeed`.
   works — subscribe, fetch, read, star — and `Pull` and `Sync reads` say there is
   nowhere to push to until one exists.
 - **A root with an `origin`**: `Pull` fetches items and read state from the
-  remote; `Sync reads` commits `feeds.json`, `config.json`, `data/items/`,
-  `data/read.ndjson`, `data/starred.ndjson`, `data/interest.ndjson`,
-  `.gitattributes`, and `.gitignore`, rebases, and pushes. The first one
+  remote; `Sync reads` commits `data/` (the items, the read/star/interest state,
+  and the per-source meta), `sources/` (a custom feed's script), `feeds.json`,
+  `config.json`, `.gitattributes`, and `.gitignore`, rebases, and pushes. The
+  same list is what the status line counts as uncommitted, so nothing can be
+  backed up but never reported, or reported but never backed up. The first one
   commits the whole seeded tree as the baseline and pushes with
   `-u origin HEAD` when no upstream exists yet.
 - **A directory with no repository at all** still reads; create one when you
@@ -470,7 +472,7 @@ interface, and a worked example are in
 | [`docs/jobs.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/jobs.md) | the runner contract, primitives, ratchet |
 | [`docs/list-state.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/list-state.md) | the item list's state machine (review, 2026-11-13) |
 | [`docs/async-api.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/async-api.md) | the async boundaries, surface by surface (review, 2026-11-09) |
-| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 review, the 2026-11-09 client UI audit, and the 2026-12-08 review of the list's scroll and update machine |
+| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 review, the 2026-11-09 client UI audit, and the 2026-12-08 reviews of the list's scroll machine and of the Host's state machine |
 
 The published package contains the bundle halves and this README; the exact
 list, and what deliberately stays in the repository, are in

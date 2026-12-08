@@ -148,15 +148,14 @@ for (const [k, v] of [['user.name', 'Test'], ['user.email', 'test@example.com']]
 writeFileSync(path.join(work, 'feeds.json'), JSON.stringify({ feeds: [{ id: 'a', url: 'https://example.com/rss' }] }))
 writeFileSync(path.join(work, 'config.json'), '{}')
 mkdirSync(path.join(work, 'data'), { recursive: true })
-writeFileSync(path.join(work, 'data', 'read.ndjson'), `${JSON.stringify({ id: 'base' })}\n`)
-writeFileSync(path.join(work, 'data', 'starred.ndjson'), '')
+writeFileSync(path.join(work, 'data', 'marks.ndjson'), `${JSON.stringify({ id: 'base', read: true, at: '2026-12-01T00:00:00.000Z' })}\n`)
 writeFileSync(path.join(work, '.gitignore'), '.local/\n')
 git('-C', work, 'add', '-A')
 git('-C', work, 'commit', '-m', 'seed')
 git('-C', work, 'remote', 'add', 'origin', origin)
 git('-C', work, 'push', '-u', 'origin', 'main')
 
-const version = async () => readFileSync(path.join(work, 'data', 'read.ndjson'), 'utf8')
+const version = async () => readFileSync(path.join(work, 'data', 'marks.ndjson'), 'utf8')
 const schedC = createJobRunner({ timers: clock.timers, root: work, logger: log, idleMinutes: 15, now: clock.now })
 const syncC = schedC.add(createSyncJob({
   allowGit: true, syncMinutes: 1, maxIntervalMinutes: 2,
@@ -173,7 +172,7 @@ ok(statusC[0].nextDueAt === new Date(clock.now() + 60000).toISOString(), 'the fi
 await clock.advance(30000)
 ok(git('-C', work, 'rev-list', '--count', 'HEAD').trim() === '1', 'no sync before the first interval')
 
-writeFileSync(path.join(work, 'data', 'read.ndjson'), `${JSON.stringify({ id: 'base' })}\n${JSON.stringify({ id: 'local1' })}\n`)
+writeFileSync(path.join(work, 'data', 'marks.ndjson'), `${JSON.stringify({ id: 'base', read: true, at: '2026-12-01T00:00:00.000Z' })}\n${JSON.stringify({ id: 'local1', read: true, at: '2026-12-08T00:00:00.000Z' })}\n`)
 syncC.nudge(20000, 300000)
 await clock.advance(10000)
 syncC.nudge(20000, 300000)
@@ -196,13 +195,13 @@ ok(statusC[0].intervalMs === 120000, 'a quiet sync doubles its interval to the c
 git('clone', origin, other)
 git('-C', other, 'config', 'user.name', 'Other')
 git('-C', other, 'config', 'user.email', 'other@example.com')
-writeFileSync(path.join(other, 'data', 'read.ndjson'),
-  readFileSync(path.join(other, 'data', 'read.ndjson'), 'utf8') + `${JSON.stringify({ id: 'remote1' })}\n`)
+writeFileSync(path.join(other, 'data', 'marks.ndjson'),
+  readFileSync(path.join(other, 'data', 'marks.ndjson'), 'utf8') + `${JSON.stringify({ id: 'remote1', read: true, at: '2026-12-08T01:00:00.000Z' })}\n`)
 git('-C', other, 'commit', '-am', 'reader: remote marks')
 git('-C', other, 'push')
 await clock.advanceTo(Date.parse(statusC[0].nextDueAt) + 1000)
 statusC = await schedC.status()
-ok(readFileSync(path.join(work, 'data', 'read.ndjson'), 'utf8').includes('remote1'), 'remote marks are pulled by the sync job')
+ok(readFileSync(path.join(work, 'data', 'marks.ndjson'), 'utf8').includes('remote1'), 'remote marks are pulled by the sync job')
 ok(statusC[0].intervalMs === 60000, 'a productive sync returns to its base interval')
 
 // ---------- C6/C8: a disabled sync reports why, manual actions still run ----------

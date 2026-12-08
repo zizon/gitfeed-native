@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pull, rebaseInProgress, sync } from '../lib/host/git.js'
+import { pull, readGitInfo, rebaseInProgress, sync } from '../lib/host/git.js'
 import { withCheckout } from '../lib/host/service-snapshot.js'
 import { finish, ok } from './harness.mjs'
 
@@ -125,10 +125,77 @@ ok(metaSync.ok === true && metaSync.committed === true, 'a change to the tracked
 const remoteMeta = git(second, ['show', 'origin/main:data/meta.json'])
 ok(remoteMeta.includes('checkedAt'), 'and it reaches the remote', remoteMeta.slice(0, 40))
 
+// --- a custom feed's script travels with the subscriptions that name it ---
+// `feeds.json` is committed by every sync; the script it names lived in
+// `sources/`, which nothing staged and the status line did not count, so a
+// second machine got a feed it could never load.
+mkdirSync(path.join(second, 'sources'), { recursive: true })
+writeFileSync(path.join(second, 'sources', 'daily.mjs'), 'export default async function () { return { items: [] } }\n')
+const scriptInfo = await readGitInfo(second)
+ok(scriptInfo.dirty === true, 'a new script counts as uncommitted state', scriptInfo)
+const scriptSync = await sync(second)
+ok(scriptSync.ok === true && scriptSync.committed === true, 'Sync commits it', scriptSync)
+ok(
+  git(second, ['show', 'origin/main:sources/daily.mjs']).includes('items'),
+  'and it reaches the remote with the list that names it',
+)
+
+// --- the status line and the commit stage the same paths ---
+// A path that can be committed but never counts as dirty stays uncommitted
+// forever; one that counts as dirty but is never staged takes the push path for
+// a difference it never commits. `.gitattributes` carries the merge rules the
+// interest log depends on, so it has to do both.
+writeFileSync(path.join(second, '.gitattributes'), 'data/read.ndjson merge=union\n')
+const rulesInfo = await readGitInfo(second)
+ok(rulesInfo.dirty === true, 'a merge-rule change counts as uncommitted state', rulesInfo)
+const rulesSync = await sync(second)
+ok(rulesSync.ok === true && rulesSync.committed === true, 'and Sync carries it', rulesSync)
+ok(git(second, ['show', 'origin/main:.gitattributes']).includes('merge=union'), 'to the remote')
+
+// --- a sync migrates the root, then folds the log it is about to commit ---
+// This checkout still has the pre-merge `read.ndjson`, so the sync runs the
+// migration: the two old files are folded into `data/marks.ndjson`, folded to one
+// line per id, and the legacy pair is committed as deleted.
+// Drop the manifest so the checkout is a pre-merge root again: an upgrade that
+// lands on a root written before the merge is the case that must move itself.
+rmSync(path.join(second, 'data', 'schema.json'), { force: true })
+writeFileSync(
+  path.join(second, 'data', 'read.ndjson'),
+  '{"id":"a1"}\n{"id":"a2"}\n{"id":"a2","read":false,"at":"2026-12-08T08:00:00.000Z"}\n'
+    + '{"id":"a1","read":false,"at":"2026-12-08T08:01:00.000Z"}\n',
+)
+const foldedSync = await sync(second)
+ok(foldedSync.ok === true, 'Sync commits the migrated log', foldedSync)
+ok(/migrated the data root \(schema 1 -> 2/.test(foldedSync.output || ''),
+  'and says it moved the root, so the upgrade is not silent', foldedSync.output)
+const remoteLog = git(second, ['show', 'origin/main:data/marks.ndjson']).trim().split('\n').map((line) => JSON.parse(line))
+ok(remoteLog.length === 2, 'one line per id, not one per act', remoteLog.length)
+ok(remoteLog.every(function (row) { return row.read === false && row.starred === false }),
+  'and the folded lines still say those ids are unread and unstarred', remoteLog)
+const remoteData = git(second, ['ls-tree', '--name-only', 'origin/main', 'data/']).split('\n').filter(Boolean)
+ok(remoteData.includes('data/marks.ndjson'), 'the merged log is the one that travels', remoteData)
+ok(!remoteData.includes('data/read.ndjson') && !remoteData.includes('data/starred.ndjson'),
+  'and the legacy pair is gone from the remote tree', remoteData)
+
+// --- the conflict message names the file that actually conflicts ---
+// It used to assume `feeds.json` and `config.json`, but a shard, the meta file,
+// or a custom feed's script conflict the same way, and the reader needs the name.
+writeFileSync(path.join(second, 'data', 'meta.json'), '{"a":{"checkedAt":"2026-12-08T09:00:00.000Z"}}\n')
+git(second, ['commit', '-qam', 'meta from this machine'])
+git(seed, ['pull', '-q', '--rebase'])
+writeFileSync(path.join(seed, 'data', 'meta.json'), '{"b":{"checkedAt":"2026-12-08T09:01:00.000Z"}}\n')
+git(seed, ['add', 'data/meta.json'])
+git(seed, ['commit', '-qm', 'meta from the other'])
+git(seed, ['push', '-q'])
+const metaPull = await pull(second)
+ok(metaPull.ok === false && /data\/meta\.json/.test(metaPull.error || ''),
+  'the conflict names the file that has to be resolved', metaPull)
+ok(!/feeds\.json/.test(metaPull.error || ''), 'not the hand-edited files it used to assume')
+
 // --- one writer per checkout ---
 // A write that lands inside a pull's autostash round trip is invisible to git
 // and lost by the reapply, so the reader's writes and git take the same lock.
-const lock = { checkout: Promise.resolve() }
+const lock = { life: { checkout: Promise.resolve() } }
 const order = []
 let release = function () { /* replaced by the held task */ }
 const held = withCheckout(lock, function () {

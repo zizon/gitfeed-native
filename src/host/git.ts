@@ -1,12 +1,15 @@
 // Git operations for the reader: state, pull, and the commit/push sync.
 
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { GitActionResult } from './types.js'
 import type { GitInfo } from '../shared/types.js'
 import { messageOf } from '../shared/errors.js'
+import { compactMarks } from './marks.js'
+import { markPaths, migrate } from './migrate.js'
+import { applyRepairs } from './repairs.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -86,6 +89,25 @@ export function parseStatusV2(text: string): { branch: string | null; ahead: num
  * @param {string} root checkout directory.
  * @returns {Promise<object>} repository facts.
  */
+/** The directories a sync commits: the archive and the custom feed scripts. */
+const SYNC_DIRS = ['data', 'sources']
+/** The files a sync commits: the state, the subscriptions, and the merge rules. */
+const SYNC_FILES = ['feeds.json', 'config.json', '.gitattributes', '.gitignore']
+
+/**
+ * Everything a sync commits, which is also everything that makes the checkout
+ * dirty.
+ *
+ * It is one list because the sync job chooses between sync and pull from the
+ * status line: a path that can be committed but never counts as dirty can stay
+ * uncommitted forever, and a path that counts as dirty but is never staged takes
+ * the push path for a difference it will never commit. `sources/` is where a
+ * custom feed's script lives — `feeds.json` names it, so it has to travel with
+ * the subscriptions that name it.
+ */
+export const SYNC_PATHS: readonly string[] = SYNC_DIRS.concat(SYNC_FILES)
+
+
 export async function readGitInfo(root: string): Promise<GitInfo> {
   try {
     await runGit(root, ['rev-parse', '--git-dir'])
@@ -97,7 +119,7 @@ export async function readGitInfo(root: string): Promise<GitInfo> {
     // can take index.lock while the sync job is staging, and the loser reports
     // the checkout as no repository at all.
     const [status, remotes] = await Promise.all([
-      runGit(root, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--', 'data', 'feeds.json', 'config.json']),
+      runGit(root, ['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--'].concat(SYNC_PATHS)),
       runGit(root, ['remote']),
     ])
     const parsed = parseStatusV2(status)
@@ -154,15 +176,22 @@ async function hasUpstream(root: string): Promise<boolean> {
  * @returns the settled result to answer with.
  */
 async function conflictResult(root: string, action: string): Promise<GitActionResult> {
+  // The unmerged paths are the answer's content: they are what the reader has to
+  // resolve, and they need not be the two hand-edited files the message used to
+  // assume — a shard, the meta file, or a custom feed's script conflict the same
+  // way.
+  const stuck = await unmergedPaths(root)
   try {
     await runGit(root, ['rebase', '--abort'])
-  } catch {
+  } catch (err) {
     // Best effort: even when git will not abort, the message names the state.
+    console.warn(`gitfeed: ${root}: could not abort the rebase (${messageOf(err)}) — the checkout is still mid-rebase`)
   }
+  const files = stuck.length ? stuck.join(', ') : 'feeds.json, config.json, or a file under data/'
   return {
     ok: false,
     action: action,
-    error: `gitfeed: ${root} has a merge conflict (feeds.json and config.json are edited by hand) — resolve it on a machine with a shell, then ${action} again`,
+    error: `gitfeed: ${root} has a merge conflict in ${files} — resolve it on a machine with a shell, then ${action} again`,
   }
 }
 
@@ -245,15 +274,6 @@ async function rebaseForSync(root: string): Promise<GitActionResult | null> {
   }
 }
 
-/** Whether an item shard directory holds anything worth staging. */
-function hasShards(dir: string): boolean {
-  try {
-    return readdirSync(dir).length > 0
-  } catch {
-    return false
-  }
-}
-
 /**
  * Commit the reader's state files, rebase on the remote, and push.
  *
@@ -295,23 +315,41 @@ export async function sync(root: string): Promise<GitActionResult> {
     } catch {
       hasHead = false
     }
+    // The root's schema first: a migration rewrites files, and the commit below
+    // is the only place the rewritten shape reaches the remote. Then one winning
+    // line per id — the marks log is append-only between syncs, and a commit is
+    // the natural place to fold it. Both are safe under the union merge because
+    // nothing is dropped: an id that is off keeps a line that says so, and a
+    // stale line from another machine loses on time.
+    // The root moves itself forward here, on the sync that follows an upgrade:
+    // the reader does not ask, because a root left at the old shape is a root the
+    // next commit would carry half-migrated. It runs under the checkout lock that
+    // the caller already holds, and the commit below is what publishes it.
+    const migration = await migrate(root)
+    const applied = migration.applied.join(', ')
+    const moved = migration.applied.length === 0
+      ? ''
+      : migration.from === migration.to
+        ? applied
+        : `schema ${migration.from} -> ${migration.to}: ${applied}`
+    if (moved) console.warn(`gitfeed: ${root} migrated (${moved})`)
+    // Archived bodies a fetch could not write itself: the fetch never touches
+    // the committed archive, so it queues them; here the checkout is held and the
+    // commit below is where that change belongs.
+    const repaired = await applyRepairs(root)
+    if (repaired > 0) console.warn(`gitfeed: ${root} repaired ${repaired} archived body(ies)`)
+    const folded = await compactMarks(markPaths(root).marks)
     if (hasHead) {
-      // Item shards are staged because unsubscribing rewrites them: an
-      // unstated deletion leaves the worktree dirty forever and every later
-      // sync run rebases for a change it will never commit. Each path is staged
-      // only when it exists, because a pathspec that matches nothing is fatal
-      // and a hand-made root need not carry every file.
-      // `data/meta.json` is tracked by the starter tree and a CLI fetch writes
-      // it, so a change there is a change this commit has to carry: unstaged it
-      // leaves the worktree dirty forever, and every automatic run then takes the
-      // push path for a difference it never commits.
-      const targets = ['data/read.ndjson', 'data/starred.ndjson', 'data/interest.ndjson', 'data/meta.json', 'feeds.json', 'config.json']
-        .filter(function (rel) { return existsSync(path.join(root, rel)) })
-      if (hasShards(path.join(root, 'data', 'items'))) targets.unshift('data/items')
-      if (targets.length) await runGit(root, ['add', '--'].concat(targets))
-      for (const extra of ['.gitattributes', '.gitignore']) {
-        if (existsSync(path.join(root, extra))) await runGit(root, ['add', '--', extra])
-      }
+      // The same paths the status line counts, staged with `-A` so a file a
+      // hand edit or a fetch removed is committed as a deletion instead of
+      // leaving the worktree dirty forever. A path is named only when it
+      // exists, because a pathspec that matches nothing is fatal and a
+      // hand-made root need not carry every file; a deletion *inside* a
+      // directory this list names is still staged, because the directory is.
+      const targets = SYNC_PATHS.filter(function (rel) {
+        return existsSync(path.join(root, rel))
+      })
+      if (targets.length) await runGit(root, ['add', '-A', '--'].concat(targets))
     } else {
       // The first commit takes the whole tree, and `add -A` would sweep
       // `.local/` — the machine-local cache — into the data repository when
@@ -339,7 +377,10 @@ export async function sync(root: string): Promise<GitActionResult> {
     } catch {
       await runGit(root, ['push', '-u', 'origin', 'HEAD'])
     }
-    return { ok: true, action: 'sync', committed: committed, output: 'read state pushed' }
+    const lines: string[] = []
+    if (moved) lines.push(`migrated the data root (${moved})`)
+    lines.push(folded > 0 ? `read state pushed (${folded} log line(s) folded)` : 'read state pushed')
+    return { ok: true, action: 'sync', committed: committed, output: lines.join('\n') }
   } catch (err) {
     return { ok: false, action: 'sync', error: gitMessage(err) }
   }

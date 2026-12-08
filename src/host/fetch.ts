@@ -414,6 +414,8 @@ interface RunPlan {
   itemsDir: string
   /** The committed archive, which a fetch into the cache still counts as held. */
   committedItems: string
+  /** Where repairs that target the committed archive wait for the next sync. */
+  repairQueue: string
   metaFile: string
   only: string
   wanted: Set<string> | null
@@ -443,6 +445,7 @@ function planRun(options: FetchOptions): RunPlan {
     settings: settings,
     itemsDir: path.join(dataRoot, 'items'),
     committedItems: paths.items,
+    repairQueue: paths.repairs,
     metaFile: path.join(dataRoot, 'meta.json'),
     only: only,
     wanted: wanted,
@@ -570,7 +573,7 @@ async function readKnown(itemsDir: string, committedItems: string): Promise<Map<
 /** What the run found, feed by feed, and what the archive should keep. */
 interface RunTally {
   fresh: Item[]
-  repairs: Map<string, { month: string; summary: string }>
+  repairs: Map<string, { month: string; row: Item }>
   perFeed: Record<string, FetchFeedOutcome>
   /** Failed feeds, with the error each had before this run. */
   missed: Array<{ id: string; error: string; previous: string | null }>
@@ -685,7 +688,7 @@ function absorb(plan: RunPlan, items: readonly Item[], archive: ArchiveState, ta
         // Raising it before the row is actually rewritten told every later run
         // the body was already long enough, so a repair that never landed was
         // never retried.
-        tally.repairs.set(item.id, { month: item.date.slice(0, 7), summary: item.summary })
+        tally.repairs.set(item.id, { month: item.date.slice(0, 7), row: item })
       }
       continue
     }
@@ -809,7 +812,7 @@ async function writeRepairs(plan: RunPlan, repairs: RunTally['repairs']): Promis
       patch = new Map<string, string>()
       byMonth.set(repair.month, patch)
     }
-    patch.set(id, repair.summary)
+    patch.set(id, repair.row.summary)
   }
   let repaired = 0
   const missed = new Map<string, string>()
@@ -836,7 +839,58 @@ async function writeRepairs(plan: RunPlan, repairs: RunTally['repairs']): Promis
     repaired += applied.length
     plan.log(`  repair ${path.relative(plan.root, file)}  ${applied.length} item(s)`)
   }
-  return repaired
+  // A row whose copy lives in the committed archive is not in this run's store.
+  // When the run *is* the archive (a CLI fetch into `data/`), it can be written
+  // here; when it is the cache, the archive is git's to write, under the checkout
+  // lock and in a commit. Those ids wait in `.local/repairs.ndjson` and `sync`
+  // applies them — with the checkout to itself — so the committed copy is the
+  // one that heals, instead of a cache copy shadowing it forever.
+  return repaired + await applyOrQueue(plan, repairs, missed)
+}
+
+/**
+ * Write the bodies no shard of this run carried, or leave them for the sync.
+ *
+ * The queue is machine-local (`*.local`, gitignored like the rest of the cache):
+ * it is work for the next sync, not something to commit as it stands.
+ * @param plan - the run's plan.
+ * @param repairs - every repair the run booked.
+ * @param missed - the ids no shard had, still to write.
+ * @returns how many rows are resolved — written here, or queued for the sync.
+ */
+async function applyOrQueue(plan: RunPlan, repairs: RunTally['repairs'], missed: Map<string, string>): Promise<number> {
+  if (!missed.size) return 0
+  const rows: Item[] = []
+  for (const [id] of missed) {
+    const repair = repairs.get(id)
+    if (repair) rows.push(repair.row)
+  }
+  if (rows.length === 0) return 0
+  if (plan.itemsDir === plan.committedItems) {
+    // This run writes the archive itself: append here, and the shards after it.
+    const byMonth = new Map<string, Item[]>()
+    for (const row of rows) {
+      const month = row.date.slice(0, 7)
+      const bucket = byMonth.get(month)
+      if (bucket) bucket.push(row)
+      else byMonth.set(month, [row])
+    }
+    for (const [month, bucket] of byMonth) {
+      await appendNdjson(path.join(plan.itemsDir, `${month}.ndjson`), bucket)
+      plan.log(`  repair ${path.relative(plan.root, path.join(plan.itemsDir, `${month}.ndjson`))}  +${bucket.length}`)
+    }
+    return rows.length
+  }
+  // The queue is read before it is added to: until a sync applies it, every run
+  // re-books the same rows, and a row already waiting needs nothing.
+  const waiting = new Set<string>()
+  for (const row of await readNdjson<Item | null>(plan.repairQueue)) if (row && typeof row.id === 'string') waiting.add(row.id)
+  const add = rows.filter(function (row) { return !waiting.has(row.id) })
+  if (add.length === 0) return 0
+  await ensureDir(path.dirname(plan.repairQueue))
+  await appendNdjson(plan.repairQueue, add)
+  plan.log(`  repair ${add.length} item(s) queued for the next sync (they live in the committed archive)`)
+  return add.length
 }
 
 /**

@@ -89,11 +89,17 @@ export function pathsFor(root: string): Record<string, string> {
     data: path.join(root, 'data'),
     items: path.join(root, 'data', 'items'),
     meta: path.join(root, 'data', 'meta.json'),
+    marks: path.join(root, 'data', 'marks.ndjson'),
+    schema: path.join(root, 'data', 'schema.json'),
+    // Pre-merge roots, still read until a sync folds them into `marks`.
     read: path.join(root, 'data', 'read.ndjson'),
     starred: path.join(root, 'data', 'starred.ndjson'),
     interest: path.join(root, 'data', 'interest.ndjson'),
     local: path.join(root, '.local'),
     localItems: path.join(root, '.local', 'items'),
+    // Repairs a fetch booked for the committed archive; the next sync applies
+    // them under the checkout lock.
+    repairs: path.join(root, '.local', 'repairs.ndjson'),
     localMeta: path.join(root, '.local', 'meta.json'),
     localSchedule: path.join(root, '.local', 'schedule.json'),
   }

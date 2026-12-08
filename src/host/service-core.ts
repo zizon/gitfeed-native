@@ -98,7 +98,8 @@ export function compareItems(a: Item, b: Item): number {
  * @returns {object} reader surface used by the HTTP API and the agent tool.
  */
 /** What the service keeps between calls: caches, the live copy, and the jobs. */
-export interface ServiceRecord {
+/** Where a root's work reads from, and the thresholds it runs by. */
+export interface ServiceConfig {
   root: string
   logger: Logger
   paths: ReturnType<typeof pathsFor>
@@ -109,8 +110,10 @@ export interface ServiceRecord {
   maxIntervalMinutes: number
   syncMinutes: number
   syncMaxMinutes: number
-  timers: JobTimers
-  clock: () => number
+}
+
+/** What the service keeps between reads: parsed rows and the git facts they carry. */
+export interface ServiceCache {
   itemsCache: { version: string | null; items: Item[] | null }
   shardRows: Map<string, { stamp: string; rows: Item[] }>
   gitCache: { at: number; value: GitInfo | null }
@@ -119,6 +122,10 @@ export interface ServiceRecord {
   searchTitles: string
   /** Per-row digest of the text the index holds, so a rewritten body re-indexes. */
   searchSig: Map<string, string>
+}
+
+/** The service's own lifetime: its queues, its jobs, and whether it still runs. */
+export interface ServiceLife {
   /** Orders the service's reads and writes against each other. */
   writeQueue: Promise<void>
   /**
@@ -132,11 +139,23 @@ export interface ServiceRecord {
   disposed: boolean
   /** Stops a fetch run when the plugin unloads. */
   stopping: AbortController
-  live: ReturnType<typeof createLiveState>
+  timers: JobTimers
+  clock: () => number
   /** Surfaces currently pulling frames; the probe only runs while one is. */
   attached: number
   probeWaker: (() => void) | null
   runner: JobRunner
   refreshJob: JobHandle
   syncJob: JobHandle
+}
+
+/**
+ * One data root's service state, in four parts: what it reads with, what it
+ * remembers, and how long it lives — plus the live snapshot it publishes.
+ */
+export interface ServiceRecord {
+  config: ServiceConfig
+  cache: ServiceCache
+  life: ServiceLife
+  live: ReturnType<typeof createLiveState>
 }

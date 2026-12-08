@@ -28,7 +28,7 @@ const fresh = path.join(base, 'fresh')
 const seeded = scaffoldData(fresh)
 ok(seeded.seeded === true && seeded.reason === 'seeded', 'a missing root is seeded', seeded)
 ok(seeded.repo === true, 'and is initialised as a repository', seeded)
-for (const file of ['feeds.json', 'config.json', '.gitattributes', '.gitignore', 'data/meta.json', 'data/read.ndjson']) {
+for (const file of ['feeds.json', 'config.json', '.gitattributes', '.gitignore', 'data/meta.json', 'data/marks.ndjson', 'data/schema.json']) {
   ok(existsSync(path.join(fresh, file)), `the starter carries ${file}`)
 }
 ok(existsSync(path.join(fresh, '.git')), 'the seeded root is a git repository')
@@ -43,7 +43,7 @@ writeFileSync(path.join(fresh, '.local', 'cache.json'), '{}')
 const ignored = git(fresh, ['check-ignore', '.local/cache.json']).trim()
 ok(ignored === '.local/cache.json', 'the local cache is ignored from the first commit', ignored)
 const attributes = readFileSync(path.join(fresh, '.gitattributes'), 'utf8')
-ok(attributes.includes('data/read.ndjson merge=union'), 'the merge rules travel with the repository')
+ok(attributes.includes('data/marks.ndjson merge=union'), 'the merge rules travel with the repository')
 
 // ---------- a root that already has a reader ----------
 const existing = path.join(base, 'existing')

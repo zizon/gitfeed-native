@@ -100,6 +100,25 @@ ok(Array.isArray(marked.body.read) && marked.body.read.length > 0, 'the read set
 console.log(`     ${(full.bytes / 1e3).toFixed(1)} KB with rows, ${(marked.bytes / 1e3).toFixed(1)} KB without`)
 ok(marked.bytes < full.bytes, 'the rowless payload is smaller')
 
+// An unmark is a line of its own, not a deletion, so the state can say "unread"
+// again and a merge has both acts to choose from.
+await fetch('http://127.0.0.1:7797/gitfeed/api/mark', {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ ids: [full.body.items[0].id], read: false }),
+})
+const unmarked = await get('/gitfeed/api/state')
+ok(
+  Array.isArray(unmarked.body.read) && !unmarked.body.read.includes(full.body.items[0].id),
+  'an unmark takes the id out of the read set', unmarked.body.read,
+)
+const logLines = readFileSync(path.join(root, 'data', 'marks.ndjson'), 'utf8').split('\n').filter(Boolean)
+ok(logLines.length >= 2, 'and the log kept both acts instead of deleting the mark', logLines.length)
+ok(
+  logLines.some(function (line) { return JSON.parse(line).read === false }),
+  'with the unmark as an event of its own', logLines,
+)
+
 // Attention: an act, not a mark. It is recorded against the source the order
 // is built from and it does not move the state version, so a surface that has
 // loaded keeps the order it drew.

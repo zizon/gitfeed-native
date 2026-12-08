@@ -8,7 +8,7 @@
 
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { appendNdjson, readNdjson, writeNdjson } from './store.js'
+import { appendNdjson, readNdjson, updateNdjson } from './store.js'
 import { interestKey, interestScores, isInterestKind } from '../shared/interest.js'
 import type { InterestEvent } from '../shared/interest.js'
 import type { Item } from '../shared/types.js'
@@ -21,8 +21,8 @@ const MERGE_RULE = 'data/interest.ndjson merge=union'
 const MERGE_COMMENT = '# The attention log is append-only (one act per line).'
 /** Roots whose `.gitattributes` this process has already looked at. */
 const ruleChecked = new Set<string>()
-/** Logs this process has read, and the acts they already hold. */
-const knownKeys = new Map<string, Set<string>>()
+/** Logs this process has read, the acts they held, and the file they were read from. */
+const knownKeys = new Map<string, { stamp: string; keys: Set<string> }>()
 
 /**
  * The acts the log holds, as far as they are readable as acts.
@@ -62,12 +62,31 @@ export async function interestOf(file: string, nowMs: number): Promise<Record<st
   return interestScores(await readInterest(file), nowMs)
 }
 
-/** The acts the log already holds, read once and then kept for the process. */
+/** A file's change stamp: what says whether the copy in memory is still it. */
+async function stampOf(file: string): Promise<string> {
+  try {
+    const info = await stat(file)
+    return `${info.size}:${info.mtimeMs}`
+  } catch {
+    return 'missing'
+  }
+}
+
+/**
+ * The acts the log already holds, re-read whenever the file moves.
+ *
+ * The set is a cache, not a fact: another machine's pull rewrites the log, and a
+ * cache that never looks again answers "not there" for every act it brought, so
+ * the same act is appended a second time and counts twice.
+ * @param file - absolute path of the log.
+ * @returns the acts it holds.
+ */
 async function keysOf(file: string): Promise<Set<string>> {
-  let keys = knownKeys.get(file)
-  if (keys) return keys
-  keys = new Set((await readInterest(file)).map(interestKey))
-  knownKeys.set(file, keys)
+  const stamp = await stampOf(file)
+  const held = knownKeys.get(file)
+  if (held && held.stamp === stamp) return held.keys
+  const keys = new Set((await readInterest(file)).map(interestKey))
+  knownKeys.set(file, { stamp: stamp, keys: keys })
   return keys
 }
 
@@ -111,12 +130,6 @@ export async function seedFromStars(
   nowMs: number,
 ): Promise<boolean> {
   if (starred.length === 0) return false
-  try {
-    await stat(file)
-    return false
-  } catch {
-    // No log yet: this is the first read of a root that predates it.
-  }
   const feedOf = new Map<string, string>()
   for (const item of items) feedOf.set(item.id, item.feed)
   const at = new Date(nowMs).toISOString()
@@ -127,10 +140,19 @@ export async function seedFromStars(
   }
   if (rows.length === 0) return false
   await ensureMergeRule(path.dirname(path.dirname(file)))
-  await writeNdjson(file, rows)
+  // The decision is the content, not the file's existence: a scaffolded root
+  // creates an empty log, and checking for the file meant the stars of every
+  // root this version made were never seeded. The fold and the replace happen
+  // in one step of the file's own queue, so an act appended by `recordAttention`
+  // between a check and a rewrite cannot be wiped by it.
+  // The delta is negative when the rewrite added rows, zero when it found a log
+  // it left alone.
+  const delta = await updateNdjson<InterestEvent>(file, function (existing) {
+    return existing.length ? null : rows
+  })
+  if (delta >= 0) return false
   // The write is the log: a later act must not repeat one of these.
-  const keys = new Set(rows.map(interestKey))
-  knownKeys.set(file, keys)
+  knownKeys.set(file, { stamp: await stampOf(file), keys: new Set(rows.map(interestKey)) })
   return true
 }
 

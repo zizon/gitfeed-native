@@ -107,7 +107,7 @@ the worktree, and leaves **no rebase in progress** — so `rebaseInProgress()` i
 false and `conflictResult` never runs. Reproduced in a throwaway pair of clones
 with this repo's shape:
 
-```
+```text
 $ git pull --rebase --autostash        # remote rewrote line 1, local uncommitted change to line 1
 Applying autostash resulted in conflicts.
 Your changes are safe in the stash.
@@ -120,6 +120,11 @@ $ cat data/read.ndjson
 >>>>>>> Stashed changes
 $ git status --porcelain=v2 → u UU …
 ```
+
+The three marker lines above are **git's own, quoted from the reproduction**: they
+are what `pull --rebase --autostash` writes into a data file when the reapply
+conflicts, and quoting them is the point of the finding. Nothing in this document
+is an unresolved merge of its own — `git ls-files -u` is empty in this checkout.
 
 `readNdjson` skips unparseable lines silently (`store.ts:107-111`), so the
 reader's mark is gone from the set with no error, while the job reports
@@ -344,5 +349,98 @@ present), and the lock serializes two mutations. The first two were checked to
 fail with the guard removed. Gates: lint 0 / 0, typecheck ok, 44/44 suites,
 build ok.
 
-Everything else in §5 is proposed, not started. No commit was made for this
-document or for the fix: both wait for a human read of the diff.
+H5 was decided the other way round from "drop the union rule": read and star
+state is now an **append-only event log** (`src/host/marks.ts`), also uncommitted.
+
+- a line is `{id, read|starred, at}`; a mark and an unmark are both lines, so a
+  union merge keeps both machines' acts instead of resolving a disagreement to
+  "read" with nothing to show;
+- the state is the fold of the log: the later event per id wins, by `at`, with
+  the line order breaking a tie. A line from the older shape (no state field)
+  still reads as on, so an existing root migrates in place;
+- `Sync` folds the log to one winning line per id before staging. That is what
+  bounds it without a deletion: an id that is *off* keeps a line saying so, so a
+  stale line merged in from another machine loses on time rather than coming
+  back. A root that never syncs grows by one line per act — a few hundred KB a
+  year — and its first sync folds it.
+
+Covered by `tests/marks.test.mjs` (legacy lines, the later event winning out of
+order and on a tie, append never rewriting, the starred log, folding preserving
+the state, and a stale line merged beside a folded one), by a sync case in
+`tests/git-conflict.test.mjs` (the committed log holds one line per id and still
+says they are unread), and by an end-to-end unmark in `tests/http-state.test.mjs`.
+`docs/data-format.md` describes the format and the fold.
+
+The rest are in too, also uncommitted:
+
+- **H7** — the attention log's duplicate cache carries the file's `size:mtimeMs`
+  and re-reads when it moves, so an act another machine's pull brought in is not
+  appended a second time and counted twice;
+- **H8** — the star seed is decided by content, not by whether the file exists
+  (a scaffolded root creates it empty, so the seed never ran), and it is a
+  single `updateNdjson` step, so an act appended between a check and a rewrite
+  cannot be wiped by it;
+- **H9** — a replacement fsyncs its temp before the rename, an append writes a
+  newline first when the file ends mid-line, and `readNdjson` says which line it
+  skipped instead of dropping it in silence;
+- **H10** — the conflict answer names the files `git` reports as unmerged
+  rather than assuming the two hand-edited ones, and a failed `rebase --abort`
+  is logged instead of swallowed.
+- **The service record, grouped** — `ServiceRecord` was 29 flat fields: paths and
+  thresholds, parsed-row caches, and the service's queues and jobs next to each
+  other, which is why `buildSnapshot` reading eight unrelated fields looked
+  arbitrary. It is `config`, `cache`, `life` and `live` now (169 field reads
+  rewritten, one test stub with it) — the same argument as the Controller's
+  groups, for the code that reads it.
+- **H4, revised** — the first version appended the longer body to the cache
+  store, where the model prefers it. That healed the *model* and left the archive
+  short, with the truth in a gitignored directory: one fact, two homes again. The
+  fetch now books those rows in `.local/repairs.ndjson` and `sync` applies them —
+  it holds the checkout, rewrites the committed shard in place, and its commit is
+  where an archive change belongs. A row no shard carries is appended; the queue
+  is machine-local, deduplicated against itself, and emptied by applying.
+- **Read and star are one store** — `data/marks.ndjson` (see §7's earlier bullets
+  for the log) replaced the two files, and `data/schema.json` plus
+  `src/host/migrate.ts` is the service that moves a root between shapes:
+  versioned, ordered, idempotent steps, run under the checkout lock by `sync`,
+  refusing a root a newer build has already moved. Its first step is the merge;
+  its drain also folds legacy files an older build writes back.
+
+Covered by `tests/interest.test.mjs` (an act logged by a pull is not appended
+again; an empty log is seeded), `tests/store-writes.test.mjs` (no temp left
+behind; an append onto a file with no trailing newline keeps both rows) and
+`tests/git-conflict.test.mjs` (a conflict on `data/meta.json` names that file, not
+`feeds.json`).
+
+No commit was made for any of the changes in this section: they wait for a human
+read of the diff.
+
+## 8. The client's half, re-checked
+
+The host fixes change three things a client can observe — what a version means,
+what a git action can answer, and how long a write answer can take — so the
+client was re-read against each rather than assumed.
+
+| client assumption | where it is written down | holds? |
+| --- | --- | --- |
+| the page reads the stream only; `/state`'s version cursors are for HTTP callers | `transport-stream.ts` (no `/state` call in the page) | yes — `getState`'s `unchanged` path is unchanged and unused by the page |
+| a write answer's version is not adopted as a cursor | the comment beside the mark in `transport.ts` | yes, the host is unchanged here |
+| a welcome can arrive at any time and replaces the copy | `applyWelcome` | yes — the host sends one whenever a revision cannot be extended |
+| a delta applies on top of `lastRev`, in order | `applyDelta` | yes, and the host keeps it contiguous by sending the whole log after `rev`, or a welcome |
+| a failed git action is a rejection carrying the Host's message | `request()`'s single `ok: false` → throw, `runAction`'s toast | yes — and more actions now answer `ok: false` (a stopped rebase, an autostash conflict), through the same path the `ok: false` test already pins |
+| a mark is optimistic, and a late frame does not contradict it | `live.mark` runs only after its disk write | yes — the checkout lock widens the window in which a mark is queued and not yet announced, which is the direction the client already tolerates (no request timeout, and the mark stays applied locally) |
+| the open article renders from `byId` | `Article` | yes — a row repaired in place now arrives as an `updated` delta, and the article re-renders from the new row rather than a cached string |
+
+Two follow-ups, neither a bug:
+
+- **The toast is the only place a git refusal surfaces.** The messages name the
+  state ("a rebase is in progress", "the changes are safe in the git stash"), and
+  the banner is one line. A `rebase`/`unmerged` fact in `GitInfo` would let the UI
+  disable Sync and say why — a protocol *addition*, so out of scope here.
+- **Reads still run during a pull.** The lock covers writes and git only, on
+  purpose: a read must not wait on the network. A read inside that window sees the
+  tree mid-rebase, so a surface can lose a mark for one refresh and get it back
+  when the run's own refresh lands. It is pre-existing and self-correcting;
+  making reads wait would trade a flap for a stall.
+
+No client code change is warranted by the host fixes.

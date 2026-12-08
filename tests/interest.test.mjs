@@ -55,6 +55,25 @@ try {
   const rows = readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   ok(rows.length === 2 && rows[0].kind === 'open' && rows[1].kind === 'star', 'the log holds one row per act', rows)
 
+  // A pull rewrites the log under this process. A cache that never looks at the
+  // file again answers "not there" for every act it brought, and the same act is
+  // appended a second time — which reads as two votes for one source.
+  const pulled = path.join(root, 'data', 'pulled.ndjson')
+  ok(await log.recordAttention(pulled, open('feed-a', 'row-1', 0)) === true, 'a fresh log takes its first act')
+  writeFileSync(pulled, readFileSync(pulled, 'utf8')
+    + JSON.stringify(star('feed-z', 'row-z', 1)) + '\n')
+  ok(await log.recordAttention(pulled, star('feed-z', 'row-z', 1)) === false,
+    'an act another machine already logged is not appended again')
+  ok(readFileSync(pulled, 'utf8').trim().split('\n').length === 2, 'so the log still holds two rows')
+
+  // A scaffolded root creates the log empty, so "the file exists" was never the
+  // question: the seed is decided by the content.
+  const blank = path.join(root, 'data', 'blank.ndjson')
+  writeFileSync(blank, '')
+  ok(await log.seedFromStars(blank, ['s1'], [{ id: 's1', feed: 'feed-a' }], NOW) === true,
+    'an empty log is seeded from the stars the archive already has')
+  ok(readFileSync(blank, 'utf8').trim().length > 0, 'and the stars are in it')
+
   const attributes = readFileSync(path.join(root, '.gitattributes'), 'utf8')
   ok(attributes.startsWith('data/read.ndjson merge=union\n'), 'the existing merge rules are kept', attributes)
   ok(attributes.split('\n').filter((line) => line === 'data/interest.ndjson merge=union').length === 1,

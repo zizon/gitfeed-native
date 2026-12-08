@@ -10,6 +10,7 @@ import { kindOf } from './custom.js'
 import { interestOf, seedFromStars } from './interest.js'
 import type { LiveSnapshot } from './live.js'
 import { listShards, readJson, readNdjson } from './store.js'
+import { readMarks } from './marks.js'
 import type { ReaderStateData, RepoConfig } from './types.js'
 import type { FeedDefinition } from './types.js'
 import type { GitInfo, Feed, Item, SourceKind } from '../shared/types.js'
@@ -24,10 +25,10 @@ import { compareItems, plainText } from './service-core.js'
 
 
 export function serialize<T>(rec: ServiceRecord, task: () => Promise<T>): Promise<T> {
-  const run = rec.writeQueue.then(task, task)
+  const run = rec.life.writeQueue.then(task, task)
   // The queue only decides what runs next; a failed task is answered to the
   // caller that asked for it, so its outcome is not the chain's to carry.
-  rec.writeQueue = run.then(chainStep, chainStep)
+  rec.life.writeQueue = run.then(chainStep, chainStep)
   return run
 }
 
@@ -43,17 +44,17 @@ export function serialize<T>(rec: ServiceRecord, task: () => Promise<T>): Promis
  * @returns the task's value.
  */
 export function withCheckout<T>(rec: ServiceRecord, task: () => Promise<T>): Promise<T> {
-  const run = rec.checkout.then(task, task)
-  rec.checkout = run.then(chainStep, chainStep)
+  const run = rec.life.checkout.then(task, task)
+  rec.life.checkout = run.then(chainStep, chainStep)
   return run
 }
 
 export function touch(rec: ServiceRecord) {
-  rec.runner.touch()
+  rec.life.runner.touch()
 }
 
 export function invalidateItems(rec: ServiceRecord) {
-  rec.itemsCache = { version: null, items: null }
+  rec.cache.itemsCache = { version: null, items: null }
 }
 
 export function invalidate(rec: ServiceRecord) {
@@ -62,8 +63,8 @@ export function invalidate(rec: ServiceRecord) {
 }
 
 export function invalidateGit(rec: ServiceRecord) {
-  rec.gitCache = { at: 0, value: null }
-  rec.gitFacts = null
+  rec.cache.gitCache = { at: 0, value: null }
+  rec.cache.gitFacts = null
 }
 
 function chainStep(): void { /* the outcome is not the queue's */ }
@@ -86,15 +87,15 @@ async function readSnapshot(
     reader: data.reader,
     interest: data.interest,
     git: await currentGit(rec, recomputeGit),
-    schedule: await rec.runner.status(),
-    repo: rec.root,
-    allowGit: rec.allowGit,
+    schedule: await rec.life.runner.status(),
+    repo: rec.config.root,
+    allowGit: rec.config.allowGit,
   }
 }
 
 export async function refresh(rec: ServiceRecord, options?: { force?: boolean; git?: boolean }): Promise<void> {
   return serialize(rec, async function () {
-    if (rec.disposed) return
+    if (rec.life.disposed) return
     try {
       const held = rec.live.info()
       // A cheap look decides whether a rebuild is worth it at all; the
@@ -103,27 +104,27 @@ export async function refresh(rec: ServiceRecord, options?: { force?: boolean; g
       const next = await readSnapshot(rec, settings(rec), options?.git === true || held === null)
       rec.live.apply(next)
     } catch (err) {
-      rec.logger.warn(`gitfeed: could not refresh the reader: ${messageOf(err)}`)
+      rec.config.logger.warn(`gitfeed: could not refresh the reader: ${messageOf(err)}`)
     }
   })
 }
 
 function armProbe(rec: ServiceRecord): void {
-  if (rec.probeWaker || rec.disposed || rec.attached === 0) return
-  rec.probeWaker = rec.timers.timeout(function () {
-    rec.probeWaker = null
+  if (rec.life.probeWaker || rec.life.disposed || rec.life.attached === 0) return
+  rec.life.probeWaker = rec.life.timers.timeout(function () {
+    rec.life.probeWaker = null
     void probe(rec).finally(function () { armProbe(rec) })
   }, PROBE_MS)
 }
 
 export function disarmProbe(rec: ServiceRecord): void {
-  if (!rec.probeWaker) return
-  rec.probeWaker()
-  rec.probeWaker = null
+  if (!rec.life.probeWaker) return
+  rec.life.probeWaker()
+  rec.life.probeWaker = null
 }
 
 async function probe(rec: ServiceRecord): Promise<void> {
-  if (rec.disposed || rec.attached === 0) return
+  if (rec.life.disposed || rec.life.attached === 0) return
   // The probe is not the reader: a page left open would otherwise keep
   // `lastActivity` fresh every PROBE_MS and the idle gate would never close.
   try {
@@ -132,12 +133,12 @@ async function probe(rec: ServiceRecord): Promise<void> {
     if (held && held.version === version) return
     await refresh(rec)
   } catch (err) {
-    rec.logger.warn(`gitfeed: could not probe ${rec.root}: ${messageOf(err)}`)
+    rec.config.logger.warn(`gitfeed: could not probe ${rec.config.root}: ${messageOf(err)}`)
   }
 }
 
 export async function* frames(rec: ServiceRecord, rev: number, signal: AbortSignal): AsyncGenerator<StreamFrame> {
-  rec.attached += 1
+  rec.life.attached += 1
   // Opening a surface is the reader being here; the probe that runs while it
   // stays open is not.
   touch(rec)
@@ -145,13 +146,13 @@ export async function* frames(rec: ServiceRecord, rev: number, signal: AbortSign
   try {
     if (!rec.live.info()) await refresh(rec, { force: true, git: true })
     if (!rec.live.info()) {
-      yield { t: 'error', protocol: PROTOCOL, message: `gitfeed: ${rec.root} has no readable feeds.json` }
+      yield { t: 'error', protocol: PROTOCOL, message: `gitfeed: ${rec.config.root} has no readable feeds.json` }
       return
     }
     let cursor = rev
     // A function, not a narrowed `let`: both of these change from outside the
     // generator, and an inlined check would be folded to its first value.
-    const stopped = function (): boolean { return rec.disposed || signal.aborted }
+    const stopped = function (): boolean { return rec.life.disposed || signal.aborted }
     while (!stopped()) {
       const batch = rec.live.framesAfter(cursor)
       if (batch.length === 0) {
@@ -165,13 +166,13 @@ export async function* frames(rec: ServiceRecord, rev: number, signal: AbortSign
       }
     }
   } finally {
-    rec.attached -= 1
-    if (rec.attached === 0) disarmProbe(rec)
+    rec.life.attached -= 1
+    if (rec.life.attached === 0) disarmProbe(rec)
   }
 }
 
 export function settings(rec: ServiceRecord): RepoConfig {
-  return readRepoConfig(rec.root)
+  return readRepoConfig(rec.config.root)
 }
 
 async function statVersion(files: string[]): Promise<string> {
@@ -188,19 +189,20 @@ async function statVersion(files: string[]): Promise<string> {
 }
 
 async function itemShards(rec: ServiceRecord): Promise<string[]> {
-  return (await listShards(rec.paths.items)).concat(await listShards(rec.paths.localItems))
+  return (await listShards(rec.config.paths.items)).concat(await listShards(rec.config.paths.localItems))
 }
 
 export async function fileVersion(rec: ServiceRecord): Promise<string> {
   // The interest log is part of the version: it is what the reader's own opens
   // and stars are logged to, and the next load draws the rail order from it.
   const files = [
-    rec.paths.config, rec.paths.feeds, rec.paths.meta, rec.paths.read,
-    rec.paths.starred, rec.paths.interest, rec.paths.localMeta,
+    rec.config.paths.config, rec.config.paths.feeds, rec.config.paths.meta, rec.config.paths.marks, rec.config.paths.schema,
+    // A root that has not been migrated still answers from these.
+    rec.config.paths.read, rec.config.paths.starred, rec.config.paths.interest, rec.config.paths.localMeta,
   ]
   let feedsExists = true
   try {
-    await stat(rec.paths.feeds)
+    await stat(rec.config.paths.feeds)
   } catch {
     feedsExists = false
   }
@@ -259,14 +261,14 @@ async function buildItems(rec: ServiceRecord): Promise<{ version: string; items:
     hash.update(`${file}:${stamp}\n`)
   }
   const version = hash.digest('hex')
-  if (rec.itemsCache.version === version && rec.itemsCache.items) return { version: version, items: rec.itemsCache.items }
+  if (rec.cache.itemsCache.version === version && rec.cache.itemsCache.items) return { version: version, items: rec.cache.itemsCache.items }
 
   const items: Item[] = []
   /** id -> index in `items`, so a later copy can replace an earlier one. */
   const at = new Map<string, number>()
   for (const file of shards) {
     const stamp = stamps.get(file) || 'missing'
-    let parsed = rec.shardRows.get(file)
+    let parsed = rec.cache.shardRows.get(file)
     if (!parsed || parsed.stamp !== stamp) {
       const rows: Item[] = []
       for (const row of await readNdjson<Item | null>(file)) {
@@ -274,7 +276,7 @@ async function buildItems(rec: ServiceRecord): Promise<{ version: string; items:
         rows.push(row)
       }
       parsed = { stamp: stamp, rows: rows }
-      rec.shardRows.set(file, parsed)
+      rec.cache.shardRows.set(file, parsed)
     }
     for (const row of parsed.rows) {
       const index = at.get(row.id)
@@ -292,9 +294,9 @@ async function buildItems(rec: ServiceRecord): Promise<{ version: string; items:
   // A shard that is gone — pruned by retention, or a cache file removed — is
   // not a shard any more; keeping its rows would resurrect deleted items.
   const live = new Set(shards)
-  for (const file of Array.from(rec.shardRows.keys())) if (!live.has(file)) rec.shardRows.delete(file)
+  for (const file of Array.from(rec.cache.shardRows.keys())) if (!live.has(file)) rec.cache.shardRows.delete(file)
   items.sort(compareItems)
-  rec.itemsCache = { version: version, items: items }
+  rec.cache.itemsCache = { version: version, items: items }
   return { version: version, items: items }
 }
 
@@ -307,26 +309,26 @@ async function buildItems(rec: ServiceRecord): Promise<{ version: string; items:
  * @param rec - the service record.
  */
 export function markWorktreeDirty(rec: ServiceRecord): void {
-  if (rec.gitCache.value && !rec.gitCache.value.dirty) {
-    rec.gitCache = { at: rec.gitCache.at, value: Object.assign({}, rec.gitCache.value, { dirty: true }) }
+  if (rec.cache.gitCache.value && !rec.cache.gitCache.value.dirty) {
+    rec.cache.gitCache = { at: rec.cache.gitCache.at, value: Object.assign({}, rec.cache.gitCache.value, { dirty: true }) }
   }
-  if (rec.gitFacts && rec.gitFacts.value && !rec.gitFacts.value.dirty) {
-    rec.gitFacts = { at: rec.gitFacts.at, value: Object.assign({}, rec.gitFacts.value, { dirty: true }) }
+  if (rec.cache.gitFacts && rec.cache.gitFacts.value && !rec.cache.gitFacts.value.dirty) {
+    rec.cache.gitFacts = { at: rec.cache.gitFacts.at, value: Object.assign({}, rec.cache.gitFacts.value, { dirty: true }) }
   }
 }
 
 export async function gitInfo(rec: ServiceRecord): Promise<GitInfo> {
-  if (rec.gitCache.value && Date.now() - rec.gitCache.at < 30000) return rec.gitCache.value
-  const value = await readGitInfo(rec.root)
-  rec.gitCache = { at: Date.now(), value: value }
+  if (rec.cache.gitCache.value && Date.now() - rec.cache.gitCache.at < 30000) return rec.cache.gitCache.value
+  const value = await readGitInfo(rec.config.root)
+  rec.cache.gitCache = { at: Date.now(), value: value }
   return value
 }
 
 export async function currentGit(rec: ServiceRecord, recompute: boolean): Promise<GitInfo | null> {
-  const recent = rec.gitFacts !== null && Date.now() - rec.gitFacts.at < GIT_FACTS_MS
-  if (!recompute && recent && rec.gitFacts) return rec.gitFacts.value
+  const recent = rec.cache.gitFacts !== null && Date.now() - rec.cache.gitFacts.at < GIT_FACTS_MS
+  if (!recompute && recent && rec.cache.gitFacts) return rec.cache.gitFacts.value
   const value = await gitInfo(rec)
-  rec.gitFacts = { at: Date.now(), value: value }
+  rec.cache.gitFacts = { at: Date.now(), value: value }
   return value
 }
 
@@ -345,7 +347,7 @@ function titlesSignature(titles: Map<string, string>): string {
 
 function yieldToLoop(rec: ServiceRecord): Promise<void> {
   return new Promise(function (resolve) {
-    rec.timers.timeout(function () { resolve() }, 0)
+    rec.life.timers.timeout(function () { resolve() }, 0)
   })
 }
 
@@ -353,14 +355,14 @@ async function searchableTexts(
   rec: ServiceRecord, items: readonly Item[], titles: Map<string, string>, signal?: AbortSignal,
 ): Promise<Map<string, string>> {
   const signature = titlesSignature(titles)
-  const rebuildAll = rec.searchTexts === null || signature !== rec.searchTitles
+  const rebuildAll = rec.cache.searchTexts === null || signature !== rec.cache.searchTitles
   if (rebuildAll) {
-    rec.searchTexts = new Map()
-    rec.searchSig.clear()
-    rec.searchTitles = signature
+    rec.cache.searchTexts = new Map()
+    rec.cache.searchSig.clear()
+    rec.cache.searchTitles = signature
   }
-  const texts = rec.searchTexts as Map<string, string>
-  const sigs = rec.searchSig
+  const texts = rec.cache.searchTexts as Map<string, string>
+  const sigs = rec.cache.searchSig
   // The index is keyed by the row's own text, not only by "this id is present":
   // a repaired body keeps its id and its title, and the words it gained are the
   // ones a search would look for.
@@ -432,16 +434,21 @@ async function buildSnapshot(rec: ServiceRecord, cfg: RepoConfig, items: Item[])
   // is a statement about future updates, not a deletion — but it is not
   // something the reader is asked to look at, and a section with no entry
   // behind it cannot even be named.
-  const subscribed = await readFeeds(rec.root)
+  const subscribed = await readFeeds(rec.config.root)
   const followed = new Set(subscribed.map(function (feed) { return feed.id }))
   const shown = items.filter(function (item) { return followed.has(item.feed) })
-  const read: string[] = []
-  for (const row of await readNdjson<{ id: string } | null>(rec.paths.read)) if (row && row.id) read.push(row.id)
-  const starred: string[] = []
-  for (const row of await readNdjson<{ id: string } | null>(rec.paths.starred)) if (row && row.id) starred.push(row.id)
+  // One log for both fields, and a history rather than a set: a later event
+  // wins, so a machine that marked an item unread last is the one believed. A
+  // root that has not been through the marks migration yet still answers from
+  // its two old files, folded the same way.
+  const marks = await readMarks({
+    marks: rec.config.paths.marks, read: rec.config.paths.read, starred: rec.config.paths.starred,
+  })
+  const read = Array.from(marks.read)
+  const starred = Array.from(marks.starred)
 
-  const dataMeta = await readJson<Record<string, MetaEntry | undefined>>(rec.paths.meta, {})
-  const localMeta = await readJson<Record<string, MetaEntry | undefined>>(rec.paths.localMeta, {})
+  const dataMeta = await readJson<Record<string, MetaEntry | undefined>>(rec.config.paths.meta, {})
+  const localMeta = await readJson<Record<string, MetaEntry | undefined>>(rec.config.paths.localMeta, {})
   const meta: Record<string, MetaEntry | undefined> = {}
   const metaIds = new Set(Object.keys(dataMeta).concat(Object.keys(localMeta)))
   for (const id of metaIds) {
@@ -471,8 +478,8 @@ async function buildSnapshot(rec: ServiceRecord, cfg: RepoConfig, items: Item[])
   // first build of a root that predates the log seeds it from the stars, which
   // are the one explicit interest the archive already holds.
   const now = Date.now()
-  await seedFromStars(rec.paths.interest, starred, shown, now)
-  const interest = await interestOf(rec.paths.interest, now)
+  await seedFromStars(rec.config.paths.interest, starred, shown, now)
+  const interest = await interestOf(rec.config.paths.interest, now)
 
   const data: ReaderStateData = {
     items: shown,
@@ -481,8 +488,8 @@ async function buildSnapshot(rec: ServiceRecord, cfg: RepoConfig, items: Item[])
     feeds: feeds,
     reader: cfg.reader,
     interest: interest,
-    repo: rec.root,
-    allowGit: rec.allowGit,
+    repo: rec.config.root,
+    allowGit: rec.config.allowGit,
   }
   return data
 }
@@ -514,9 +521,9 @@ async function getStateNow(
       items: [], read: [], starred: [], feeds: [],
       reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'none' },
       git: await gitInfo(rec),
-      schedule: await rec.runner.status(),
-      repo: rec.root,
-      allowGit: rec.allowGit,
+      schedule: await rec.life.runner.status(),
+      repo: rec.config.root,
+      allowGit: rec.config.allowGit,
       generatedAt: new Date().toISOString(),
     }
   }
@@ -525,14 +532,14 @@ async function getStateNow(
     // A poll that finds nothing new reuses the facts of the last read; the
     // git subprocesses are not worth running for a status line.
     git: await currentGit(rec, false),
-    schedule: await rec.runner.status(),
-    repo: rec.root,
-    allowGit: rec.allowGit,
+    schedule: await rec.life.runner.status(),
+    repo: rec.config.root,
+    allowGit: rec.config.allowGit,
     generatedAt: new Date().toISOString(),
   }
   if (version === 'uninitialized') {
     return Object.assign({}, base, {
-      error: `gitfeed: no feeds.json in ${rec.root} — point the repo setting (or $GITFEED_REPO) at a gitfeed data root, or let the bundle seed an empty directory`,
+      error: `gitfeed: no feeds.json in ${rec.config.root} — point the repo setting (or $GITFEED_REPO) at a gitfeed data root, or let the bundle seed an empty directory`,
       items: [], read: [], starred: [], feeds: [], reader: cfg.reader,
     })
   }
@@ -555,8 +562,8 @@ async function getStateNow(
     interest: data.interest,
     git: base.git,
     schedule: base.schedule,
-    repo: rec.root,
-    allowGit: rec.allowGit,
+    repo: rec.config.root,
+    allowGit: rec.config.allowGit,
   })
   if (knownItemsVersion && knownItemsVersion === itemsVersion) {
     // The reader already holds this item model: send the marks and feeds that
@@ -572,7 +579,7 @@ async function getStateNow(
 
 export async function snapshotNow(rec: ServiceRecord): Promise<{ cfg: RepoConfig; version: string; data: ReaderStateData }> {
   const version = await fileVersion(rec)
-  if (version === 'uninitialized') throw new Error(`gitfeed: no feeds.json in ${rec.root}`)
+  if (version === 'uninitialized') throw new Error(`gitfeed: no feeds.json in ${rec.config.root}`)
   const cfg = settings(rec)
   const model = await buildItems(rec)
   return { cfg: cfg, version: version, data: await buildSnapshot(rec, cfg, model.items) }

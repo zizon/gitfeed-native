@@ -28,8 +28,11 @@ const CONFIG = `${JSON.stringify({
 }, null, 2)}\n`
 
 const GITATTRIBUTES = [
-  '# Read/star state is append-only (one id per line). Union merge means two',
-  '# machines marking different items read can never conflict.',
+  '# Read/star state is an append-only log of events (one per line), folded by',
+  '# time when it is read. Union merge keeps both machines\' acts, and a stale',
+  '# line loses to a later one instead of resurrecting an id.',
+  'data/marks.ndjson merge=union',
+  '# A root written before the merge keeps its two files until a sync folds them.',
   'data/read.ndjson merge=union',
   'data/starred.ndjson merge=union',
   '# The attention log is append-only (one act per line).',
@@ -57,8 +60,8 @@ const STARTER_FILES: Array<[string, string]> = [
   ['feeds.json', FEEDS],
   ['config.json', CONFIG],
   ['data/meta.json', '{}\n'],
-  ['data/read.ndjson', ''],
-  ['data/starred.ndjson', ''],
+  ['data/marks.ndjson', ''],
+  ['data/schema.json', `${JSON.stringify({ version: 2 }, null, 2)}\n`],
   ['data/interest.ndjson', ''],
   ['.gitattributes', GITATTRIBUTES],
   ['.gitignore', GITIGNORE],
