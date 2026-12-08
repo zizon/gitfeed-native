@@ -55,9 +55,10 @@ not carry its own theme setting.
   the pointer, so nothing shifts under it while reading; then it goes without
   the list moving: a grouped section fades where it stands and leaves once
   nothing in it is unread — except the section the open article is in, which
-  keeps its rows until the reader closes it or opens another — and a flat list
-  lets rows go in one batch as they scroll out of the mounted band. A feed or
-  folder that was on screen stays in the Feeds list for the same reason.
+  keeps its rows until the reader closes it, opens another, or scrolls the
+  whole piece out of the window — and a flat list lets rows go in one batch as
+  they scroll out of the mounted band. A feed or folder that was on screen stays
+  in the Feeds list for the same reason.
 - **Read on scroll**: a row counts as read once it has been on screen for a
   moment and the viewport has moved off it, so a fling or a scrollbar drag
   leaves everything it skipped unread. The list scrolls one screen past its
@@ -79,7 +80,10 @@ not carry its own theme setting.
   where the reader is. It keeps its own row at the foot, so moving there never
   covers the last line; while an article is open the list's own section heads
   stop sticking, because the top edge belongs to the article's bar. `Esc`
-  closes it as well, and nothing is marked read on the way out.
+  closes it, and so does scrolling the whole piece past either edge of the
+  window: a block the reader can no longer see is not a piece being read, and
+  what it would otherwise leave behind is a read row held in the list above
+  them. Nothing is marked read on the way out.
 - **Two groups in the top bar**, separated where the object changes.
   **Refresh** reads the feeds — it fetches every subscription now, and the
   refresh age beside the branch is how stale that is. **Pull** and **Sync
@@ -128,6 +132,15 @@ Closing takes the block back out of the flow and gives exactly the part of it
 that sat above the viewport edge back out of the scroll offset, so the reader
 stays on the rows they were looking at. And a close is not a scroll: the rows it
 carries past the edge are not timed, so nothing is marked read on the way out.
+
+The list closes the block itself once the reader has scrolled all of it past
+either edge. A piece off the window is not a piece being read, and it is also
+what keeps its row listed whatever the filter says: left open behind them, the
+reader carries a read row in the list that only a scroll back or a change of
+view would roll out, and every rebuild after that is placed with the block in
+the flow. Closing on the way out is the same close the control and `Esc` make —
+compensated out of the offset, so the rows on screen stay where they were — and
+the row then leaves the way any read row does.
 
 Three things follow from "nothing moves under the pointer". A row that has been
 read stays listed until something else rebuilds the list, so the header counts

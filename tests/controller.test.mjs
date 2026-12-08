@@ -321,8 +321,12 @@ if (engine === undefined || esbuild === undefined) {
     ok(ids(keeping).join(',') === 'k1,k2', 'the row stays listed while the article is open', ids(keeping))
     keeping.trimSticky(['k1'])
     ok(ids(keeping).join(',') === 'k1,k2', 'a trim that releases the kept row leaves the open row listed', ids(keeping))
-    keeping.select(null)
+    // The list closes the piece itself once it has scrolled it off the window, so
+    // the close has to say whether it closed one: a no-op must not republish the
+    // snapshot a scroll pass is answering for.
+    ok(keeping.closeArticle() === true, 'closing the open article reports the close')
     ok(ids(keeping).join(',') === 'k2', 'closing gives the read row back to its filter', ids(keeping))
+    ok(keeping.closeArticle() === false, 'and closing again has nothing to report')
 
     // --- a list on screen is a position to protect, top or not ---
     // The surface says it is showing a list; the transport holds whatever a

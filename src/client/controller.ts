@@ -197,7 +197,7 @@ function apiOf(rec: ControllerRecord): Controller {
     reconnect: function () { rec.transport.reconnect() },
     mark: function (ids, value, shown) { return mark(rec, ids, value, shown) },
     select: function (id) { select(rec, id) },
-    closeArticle: function () { closeArticle(rec) },
+    closeArticle: function () { return closeArticle(rec) },
     selectFeed: function (id) { selectFeed(rec, id) },
     setFilter: function (filter) { setFilter(rec, filter) },
     setQuery: function (query) { setQuery(rec, query) },
@@ -571,8 +571,16 @@ function select(rec: ControllerRecord, id: string | null): void {
   if (!rec.data.read.has(id)) void mark(rec, [id], true, true)
 }
 
-function closeArticle(rec: ControllerRecord) {
+/**
+ * Close the open article, if one is open.
+ * @param rec - the controller's record.
+ * @returns whether there was an article to close, so a caller that has already
+ *   checked can tell its own decision from a no-op republish.
+ */
+function closeArticle(rec: ControllerRecord): boolean {
+  if (!rec.ui.current) return false
   setUi(rec, { current: null })
+  return true
 }
 
 function selectFeed(rec: ControllerRecord, id: string | null): void {

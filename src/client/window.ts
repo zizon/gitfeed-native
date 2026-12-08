@@ -85,6 +85,43 @@ export function settledAbove(
   return out
 }
 
+/** Which edge the open article's block left the viewport by. */
+export type ArticleSide = 'above' | 'below'
+
+/**
+ * Whether the open article's block is wholly outside the viewport, and by which
+ * edge.
+ *
+ * The block is the list's own flow, and it is what keeps its row listed however
+ * the filter reads it. That is only right while the piece is on screen: a block
+ * the reader has scrolled past is not being read, and left in the flow it holds
+ * a read row in the list that nothing rolls out again — every update keeps
+ * carrying it, and only a scroll back or a change of scope lets it go. So the
+ * list closes what it can no longer show, and the row goes back to its filter.
+ *
+ * @param entries - the flattened list entries.
+ * @param offsets - the offset index.
+ * @param top - the scroll offset.
+ * @param height - the viewport height; zero means nothing is measured yet, and
+ *   an unmeasured viewport is not one the piece can be said to have left.
+ * @returns `above` when the whole block sits past the top edge, `below` when it
+ *   sits past the bottom one, and null while any part of it is on screen.
+ */
+export function articleOutOfBand(
+  entries: readonly Entry[], offsets: readonly number[], top: number, height: number,
+): ArticleSide | null {
+  if (height <= 0) return null
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
+    if (entry.kind !== 'article') continue
+    const start = offsets[i] || 0
+    if (start + entry.h <= top) return 'above'
+    if (start >= top + height) return 'below'
+    return null
+  }
+  return null
+}
+
 /** One viewport pass, before it decides anything. */
 export interface WindowInput {
   entries: readonly Entry[]

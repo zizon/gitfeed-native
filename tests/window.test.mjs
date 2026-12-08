@@ -26,7 +26,10 @@ if (esbuild === undefined) {
       '--log-level=warning',
     ])
     const windowModule = await import(pathToFileURL(bundle).href)
-    const { groupFloorOf, lowerBound, offsetIndex, scrollAfterRebuild, scrollReads, settledAbove, windowOf } = windowModule
+    const {
+      articleOutOfBand, groupFloorOf, lowerBound, offsetIndex, scrollAfterRebuild, scrollReads,
+      settledAbove, windowOf,
+    } = windowModule
 
     const row = (id, h = 10) => ({ kind: 'row', key: id, item: { id: id }, h: h })
     const header = (key, h = 10) => ({ kind: 'group', key: `group:${key}`, group: { key: key, label: key, items: [] }, h: h })
@@ -128,6 +131,31 @@ if (esbuild === undefined) {
       dwell(flat, { top: 1000, seen: new Map([['r99', 999]]) }).readIds.length === 0,
       'and the last row still has to have been seen for the dwell',
     )
+
+    // The open article is the list's own block of flow. It is drawn under its
+    // row, and it is what keeps that row listed, so the list only holds it while
+    // some of it is on screen: a block the reader has scrolled the whole way past
+    // is a piece nobody is reading, with a read row anchored behind it.
+    const spliced = (n, at, h) => {
+      const out = rows(n)
+      out.splice(at, 0, { kind: 'article', key: 'article:a', itemId: 'a', h: h })
+      return out
+    }
+    const underRow0 = spliced(100, 1, 50)
+    const underOffsets = offsetIndex(underRow0)
+    // The block sits at 10..60: r0 is 0..10, the piece 10..60, r1 from 60.
+    ok(articleOutOfBand(underRow0, underOffsets, 0, 100) === null, 'a piece wholly in the window is being read')
+    ok(articleOutOfBand(underRow0, underOffsets, 59, 100) === null, 'its last pixel on screen still counts as on screen')
+    ok(articleOutOfBand(underRow0, underOffsets, 60, 100) === 'above', 'scrolled past its foot, it has left by the top edge')
+    ok(articleOutOfBand(underRow0, underOffsets, 10, 100) === null, 'a piece starting at the edge is not past it')
+    const lowArticle = spliced(100, 60, 50)
+    const lowOffsets = offsetIndex(lowArticle)
+    // The block sits at 600..650, the viewport is measured from the top.
+    ok(articleOutOfBand(lowArticle, lowOffsets, 0, 601) === null, 'a piece starting at the bottom edge is in the window')
+    ok(articleOutOfBand(lowArticle, lowOffsets, 0, 600) === 'below', 'a piece wholly past the bottom edge has left by it')
+    ok(articleOutOfBand(lowArticle, lowOffsets, 100, 400) === 'below', 'the window, not the list, decides where the edges are')
+    ok(articleOutOfBand(flat, flatOffsets, 900, 100) === null, 'with no article open there is nothing to close')
+    ok(articleOutOfBand(underRow0, underOffsets, 60, 0) === null, 'an unmeasured viewport closes nothing')
 
     // A rebuild under a live viewport: the entry under the edge has to stay
     // under the edge. This is the transition the component applies before it

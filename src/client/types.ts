@@ -97,7 +97,8 @@ export interface Controller {
    */
   mark(ids: string[], value: boolean, keepList?: boolean): Promise<void>
   select(id: string): void
-  closeArticle(): void
+  /** Close the open article; says whether one was open. */
+  closeArticle(): boolean
   selectFeed(id: string | null): void
   setFilter(filter: Filter): void
   setQuery(query: string): void

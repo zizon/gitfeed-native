@@ -57,6 +57,7 @@ Which of the reader's numbered states these make:
 | release (the "N new" control, back to the top, refresh) | held rows land, fading in |
 | resize | new band at the browser's clamped offset |
 | article open / close | selection moves, or clears; the list is untouched |
+| the open article leaves the window | the list closes it: the block leaves the flow, the edge is paid for out of the offset, and the row goes back to its scope |
 
 ## Invariants
 
@@ -84,6 +85,12 @@ argue with, not an implementation detail.
    yet) takes arrivals as they come.
 6. **The count is the archive's.** It counts what the view has to read, not the
    rows the list happens to hold, so held arrivals still show up in it.
+7. **An open article is open only while some of it is on screen.** The block is
+   what keeps its row listed whatever the filter says, so a block the reader
+   has scrolled wholly past either edge is closed by the list itself — the same
+   close the control and `Esc` make. Left open, it is a read row held above the
+   band that no update rolls out, and every later rebuild is placed with a
+   block nobody is reading still in the flow.
 
 ## The three symptoms, and what caused them
 
@@ -129,6 +136,9 @@ without the reader's act fixes this symptom too.
   inserted above, rows removed above, the anchored row removed, everything up
   to the edge removed, an empty list, a row height change, and the band drawn
   after each rebuild covering the viewport it was put back on.
+- `tests/window.test.mjs` — `articleOutOfBand`: a block wholly in the window, a
+  block starting on either edge, a block wholly past the top edge, one wholly
+  past the bottom, a list with no article open, and an unmeasured viewport.
 - `tests/controller.test.mjs` — an arrival on a list at its top is held and
   counted, asking lands it and it fades in, an explicit action lands it too, the
   first frame of a reconnected stream is a baseline, an empty list holds
@@ -137,7 +147,10 @@ without the reader's act fixes this symptom too.
   jsdom: an arrival at the top is not inserted and the bar offers it, asking
   lands it with the fade, a rebuild with three rows inserted above pays for
   them in scroll offset, a batch of 27 retained rows released above the edge
-  gives back exactly its height and leaves the row under the edge in place, and
-  a view that empties stops holding.
+  gives back exactly its height and leaves the row under the edge in place, a
+  view that empties stops holding, and — with an open article measured into the
+  flow — scrolling the whole block past the top edge closes it and gives its
+  height back to the offset, while scrolling back above the block closes it with
+  nothing to give back.
 - `tests/window.test.mjs` — the older rules (band, anchor, sticky header,
   read-on-scroll dwell, settled rows) still pass unchanged.

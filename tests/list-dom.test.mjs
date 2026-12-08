@@ -111,7 +111,22 @@ if (esbuild === undefined || dom === null) {
       observe() {}
       disconnect() {}
     }
+    // The article sanitizes feed HTML through DOMParser before it renders it,
+    // and this suite mounts one for the first time.
+    globalThis.DOMParser = window.DOMParser
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
+    // jsdom has no layout: every element measures zero, so the open article
+    // would take no room and the list would have no flow to place the rows after
+    // it from. The one element that reports a height is the article's slot, at a
+    // height a feed body actually takes.
+    const ARTICLE_H = 800
+    window.HTMLElement.prototype.getBoundingClientRect = function () {
+      const h = this.classList && this.classList.contains('gf-article-slot') ? ARTICLE_H : 0
+      return {
+        x: 0, y: 0, top: 0, left: 0, right: 0, bottom: h, width: 0, height: h,
+        toJSON: function () { return {} },
+      }
+    }
 
     const reactModule = await import(pathToFileURL(path.join(reactDir, 'index.js')).href)
     const React = reactModule.default
@@ -142,6 +157,8 @@ if (esbuild === undefined || dom === null) {
         hold: false,
         marked: [],
         trimmed: [],
+        current: null,
+        closes: 0,
       }
       // The controller caches the list by what it is made of, like the real
       // one: an unchanged render must hand the component the same array, or
@@ -189,6 +206,12 @@ if (esbuild === undefined || dom === null) {
           }
         },
         select(id) { db.selected = id },
+        closeArticle() {
+          if (!db.current) return false
+          db.current = null
+          db.closes += 1
+          return true
+        },
         toggleStar() {},
         markGroup() {},
         removeFeed() {},
@@ -212,7 +235,7 @@ if (esbuild === undefined || dom === null) {
           feeds: [], feedMap: new Map(),
           reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'none' },
           git: null, schedule: [], version: 'v1', repo: '/tmp/gitfeed', allowGit: false,
-          filter: 'unread', query: '', searchIds: null, feedId: null, current: null,
+          filter: 'unread', query: '', searchIds: null, feedId: null, current: db.current,
           groupBy: 'none', hideEmpty: null, markOnScroll: null, showDigest: true,
           folderOpen: {}, railW: 220, listH: 340, listEpoch: 1, busy: {}, toast: null,
         }
@@ -340,6 +363,51 @@ if (esbuild === undefined || dom === null) {
     const el = scroller()
     const row31 = el.querySelectorAll('.gf-row')[titles().indexOf('r31')]
     ok(row31 !== undefined, 'the row the reader was on is mounted after the rebuild')
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
+    // --- the piece closes once it has been scrolled off the window ---
+    // The open article is what keeps its row listed whatever the filter reads it
+    // as, which is only right while some of the piece is on screen. Scrolling the
+    // whole block past an edge lets it go: the block leaves the flow, the row
+    // goes back to its filter, and the offset pays for the part that was above
+    // the edge. Without this, the reader who reads on carries a far read row.
+    const reading = fixture(100)
+    await mount(reading)
+    // What opening a row does: it becomes the open article, and the row is read
+    // but kept listed because the block hangs off it.
+    reading.db.current = 'r10'
+    reading.db.read.add('r10')
+    reading.db.sticky.add('r10')
+    await render(reading)
+    await act(async function () { await sleep(30) })
+    ok(container.querySelector('.gf-article-slot') !== null, 'the open article is drawn in the list flow')
+    ok(scroller().scrollTop === 10 * ROW, 'with its row carried to the top of the band', scroller().scrollTop)
+    // Reading on: the block runs from 726 to 726 + ARTICLE_H, so the whole of it
+    // is past the top edge once the viewport starts where it ends.
+    scrollTo(10 * ROW + ROW + ARTICLE_H)
+    await settle(reading)
+    ok(reading.db.closes === 1, 'scrolling the whole piece out of the window closes it', reading.db.closes)
+    ok(container.querySelector('.gf-article-slot') === null, 'and the article leaves the list')
+    ok(
+      scroller().scrollTop === 10 * ROW + ROW,
+      'the rows the reader moved on to stay under the edge',
+      scroller().scrollTop,
+    )
+    ok(titles().includes('r11'), 'which is the row after the piece', titles().slice(0, 4))
+    // The other edge is the same rule: a piece the reader has gone back above is
+    // no more on screen than one they scrolled past.
+    reading.db.current = 'r30'
+    reading.db.read.add('r30')
+    reading.db.sticky.add('r30')
+    await render(reading)
+    await act(async function () { await sleep(30) })
+    ok(scroller().scrollTop === 30 * ROW, 'opening a row further down carries it to the top', scroller().scrollTop)
+    scrollTo(0)
+    await settle(reading)
+    ok(reading.db.closes === 2, 'and scrolling back above the piece closes it too', reading.db.closes)
+    ok(container.querySelector('.gf-article-slot') === null, 'so it is gone from the flow')
+    ok(scroller().scrollTop === 0, 'with nothing above the block to give back to the offset', scroller().scrollTop)
     await act(async function () { root.unmount() })
     container.replaceChildren()
 

@@ -126,8 +126,10 @@ place is kept, and the rows after it are the next things to read. One bar carrie
 the source and the actions: it pins to the top of the scroll while the piece is
 being read, and moves to the foot once its end is in view — so the close, the
 star, and the rest are where the reader is, never twice. `Esc` closes it too, and
-the rows come back the way they were. Which row is open is not remembered between
-visits: the list starts closed.
+so does reading on until the whole piece has left the window: a block nobody can
+see is not a piece being read, and closed, it leaves no read row held behind the
+rows the reader moved on to. The rows come back the way they were either way.
+Which row is open is not remembered between visits: the list starts closed.
 
 ## Install
 

@@ -5,7 +5,7 @@ import type { RefObject } from '../react.js'
 import { AT_TOP, GROUP_H, ROW_H, ROW_H_PLAIN } from '../constants.js'
 import { countInViewOf, entriesOf, exhaustedGroups, markCountsOf, sourceOrder } from '../derive.js'
 import type { Entry, InlineArticle, SourceOrder } from '../derive.js'
-import { groupFloorOf, offsetIndex, scrollAfterRebuild, scrollReads, settledAbove, windowOf } from '../window.js'
+import { articleOutOfBand, groupFloorOf, offsetIndex, scrollAfterRebuild, scrollReads, settledAbove, windowOf } from '../window.js'
 import type { ClientState, Controller, Filter, ItemListProps, MarkCounts, MarkScope } from '../types.js'
 import type { GroupBy, Item } from '../../shared/types.js'
 import type { Translate } from '../locales.js'
@@ -161,9 +161,10 @@ function holdKeyOf(
 }
 
 /**
- * The list's side effects for one viewport pass: the rows the scroll read, the
- * rows it can let go, and whether a held arrival may land. The band is not one
- * of them — it comes from the render that carries the offset.
+ * The list's side effects for one viewport pass: whether the open article is
+ * still on screen, the rows the scroll read, the rows it can let go, and
+ * whether a held arrival may land. The band is not one of them — it comes from
+ * the render that carries the offset.
  *
  * Each decision writes to the reader, and a write that rebuilds the list hands
  * the rest of the pass to the rebuild — one write per pass, in the order the
@@ -182,6 +183,16 @@ function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number): v
   } else {
     refs.leftTop.current = true
   }
+  // The open article is the list's own block of flow, and it is what keeps its
+  // row listed whatever the filter reads it as. That is only right while the
+  // piece is on screen: once the reader has scrolled the whole block past an
+  // edge, none of it is being read, and the row it hangs off is a read row left
+  // listed above the band that nothing rolls out again — every update keeps
+  // carrying it. Closing hands the row back to its filter, so the next trim lets
+  // it go, and takes the block out of the flow a later rebuild would measure
+  // against. The close is paid for out of the drawn entries, so the rows on
+  // screen do not move.
+  if (articleOutOfBand(view.entries, view.offsets, at, h) && view.controller.closeArticle()) return
   // Rows above the band that were read on the way here were kept only so the
   // list would not move; the anchor holds the position now. A flat list has no
   // section to fade them out, so the band is what lets them go.
