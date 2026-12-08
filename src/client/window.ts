@@ -7,12 +7,15 @@
  * rows describing the list that was replaced. The one transition the browser
  * cannot make on its own is a rebuild under a live viewport, and
  * {@link scrollAfterRebuild} answers where the viewport has to go for the entry
- * under its edge to stay under its edge. The component owns the rAF throttle,
- * the dwell clock, and applying the answer before paint.
+ * under its edge to stay under its edge, and {@link passOf} answers what one
+ * pass asks the reader for — the retained rows it can let go, the rows it read,
+ * the arrivals it may land, the article it may close. The component owns the
+ * rAF throttle and applying both answers before paint.
  */
 
 import { AT_TOP } from './constants.js'
 import type { Entry } from './derive.js'
+import type { Filter } from './types.js'
 
 /**
  * The entry whose band contains `y`; `y` past the end returns one past the last
@@ -67,19 +70,21 @@ export function groupFloorOf(entries: readonly Entry[]): number[] {
  * @param entries - the flattened list entries.
  * @param start - the first entry the band mounts.
  * @param read - the read set.
- * @param held - a row that stays listed whatever its read state, because the
- *   open article is drawn under it: releasing it would take the article with it.
  * @returns the ids of the read rows above the band, in archive order.
+ *
+ * A row the open article hangs off is a candidate like any other: what keeps it
+ * listed is its own reason (see `kept` in the derivation), not the pointer's
+ * keep this releases, so letting go of that keep cannot take the article with
+ * it.
  */
 export function settledAbove(
-  entries: readonly Entry[], start: number, read: ReadonlySet<string>, held?: string | null,
+  entries: readonly Entry[], start: number, read: ReadonlySet<string>,
 ): string[] {
   const out: string[] = []
   const end = Math.min(start, entries.length)
   for (let i = 0; i < end; i++) {
     const entry = entries[i]
     if (entry.kind !== 'row' || !read.has(entry.item.id)) continue
-    if (entry.item.id === held) continue
     out.push(entry.item.id)
   }
   return out
@@ -205,6 +210,40 @@ export interface RebuildInput {
   height: number
   /** Grouping in effect; a changed grouping is a new list, not a rebuild. */
   groupBy: string
+}
+
+/**
+ * The entries, offsets and offset with the open article's block taken out of
+ * the flow.
+ *
+ * Closing a piece is answered by the anchor rule rather than beside it: the part
+ * of the block that sat above the viewport edge comes out of the offset here, and
+ * {@link scrollAfterRebuild} then pays for everything else that left the list in
+ * the same render — the row the block hung off, a section that finished fading —
+ * which a "pay for the block" branch could not see. Splicing the block out first
+ * also means the anchor lookup runs against the list the reader will actually
+ * see.
+ * @param entries - the entries as the last paint drew them.
+ * @param offsets - their offset index.
+ * @param top - the scroll offset.
+ * @returns the same inputs when no article is open, otherwise the list without
+ *   the block and the offset that keeps the rows under the edge where they were.
+ */
+export function withoutArticle(
+  entries: readonly Entry[], offsets: readonly number[], top: number,
+): { entries: readonly Entry[]; offsets: readonly number[]; top: number } {
+  const at = entries.findIndex(function (entry) { return entry.kind === 'article' })
+  if (at < 0) return { entries: entries, offsets: offsets, top: top }
+  const height = entries[at].h
+  const start = offsets[at] || 0
+  const kept = entries.slice(0, at).concat(entries.slice(at + 1))
+  const shifted: number[] = new Array<number>(kept.length + 1)
+  shifted[0] = 0
+  for (let i = 0; i < kept.length; i++) shifted[i + 1] = shifted[i] + kept[i].h
+  // Only the part that sat above the edge has to come back out: the rest was on
+  // screen (or below it) and the rows after the block move up by it anyway.
+  const above = Math.min(height, Math.max(0, top - start))
+  return { entries: kept, offsets: shifted, top: Math.max(0, top - above) }
 }
 
 /**
@@ -342,4 +381,153 @@ export function scrollReads(input: ScrollReadInput): ScrollRead {
     leaving.push(id)
   }
   return { entering: entering, leaving: leaving, readIds: readIds }
+}
+
+/**
+ * Why a pass is running. The reader's scroll is the only cause that can mean
+ * "they left this place and came back"; a rebuild is the list answering a
+ * render, and it moves the offset itself — a new scope starts the list at its
+ * top, a selection carried to the first row jumps to the top of the band — so
+ * reading it as a scroll would land held rows on top of the row the reader just
+ * asked for and close a piece they never scrolled away from.
+ */
+export type PassCause = 'scroll' | 'rebuild'
+
+/** One thing a pass asks the reader for. */
+export type PassWrite =
+  /** Let the rows a refresh held back land, fading in. */
+  | { kind: 'releaseHeld' }
+  /** Close the open article: its block is no longer in the window. */
+  | { kind: 'closeArticle' }
+  /** Let go of read rows the band left behind, in one batch. */
+  | { kind: 'trim'; ids: string[] }
+  /** Mark the rows the scroll read, keeping them listed. */
+  | { kind: 'mark'; ids: string[] }
+
+/** Everything one pass decides from: the entries, the window, and the reader. */
+export interface PassInput {
+  entries: readonly Entry[]
+  offsets: readonly number[]
+  groupFloor: readonly number[]
+  groupBy: string
+  /** Row id to its entry index, for the rows the list still holds. */
+  itemIndex: ReadonlyMap<string, number>
+  /** The offset the pass answers for. */
+  top: number
+  /** The viewport height, measured. */
+  height: number
+  /** Why the pass is running. */
+  cause: PassCause
+  read: ReadonlySet<string>
+  filter: Filter
+  /** Whether scrolling marks rows read, from the reader's preferences. */
+  markOnScroll: boolean
+  /** Whether the reader has left the top since a refresh held rows for it. */
+  leftTop: boolean
+  /** When each row first came on screen, by id. */
+  seen: ReadonlyMap<string, number>
+  /** Now, on the same clock as `seen`. */
+  now: number
+  /** How many settled rows a batch releases at once. */
+  trimAt: number
+}
+
+/** What one pass decided: the writes it asks for, and the state it leaves. */
+export interface PassPlan {
+  /**
+   * In the reader's order, and each one may decline: the reader applies them in
+   * turn and stops at the first that acted. That is what the order means — a
+   * release that has nothing to land leaves the pass to the close, and so on —
+   * and every write but `mark` rebuilds the list, which is why the pass hands
+   * the rest to the rebuild instead of carrying on.
+   *
+   * The writes are not coalesced, and are not meant to be: ids survive a
+   * rebuild, positions do not. A close and a trim are decided from the offsets
+   * they were handed, so applying both would answer the second from a list the
+   * first replaced; and a mark takes its keep from the list as it stands, so
+   * applying it beside a trim would re-keep the row the trim just released. One
+   * acting write per pass is what keeps every decision's inputs true when it
+   * runs; the rest is the rebuild's pass, one frame later.
+   */
+  writes: PassWrite[]
+  /** The dwell clock the pass leaves when nothing writes. */
+  seen: ReadonlyMap<string, number>
+  /** Whether the reader has left the top, after the pass. */
+  leftTop: boolean
+}
+
+/**
+ * Decide one pass: what the reader is owed for where the viewport now is.
+ *
+ * This is the list's whole side-effect surface in one pure function, so every
+ * rule can be checked against a snapshot instead of against a mounted component,
+ * and the order of the decisions is the order they are written here rather than
+ * the order evidence happened to accumulate in the component. It is the reader's
+ * order: land what a refresh held back when they come back to the top, close a
+ * piece they have scrolled away from, let go of the rows the band left behind,
+ * and only then count the rows the scroll read.
+ *
+ * A plan, not a log: nothing here is written down, no plan is replayed, and the
+ * clock and latch come back as this pass leaves them rather than as records a
+ * later pass reads. The durable log in this system is the Host's `marks.ndjson`
+ * — appended before it is folded, compacted at a sync — and the two are shaped
+ * the same way on purpose: decide from a snapshot, then apply what was decided.
+ *
+ * @param input - the entries, the window, and the reader's state.
+ * @returns the writes to try, and the clock and latch as the pass leaves them.
+ */
+export function passOf(input: PassInput): PassPlan {
+  const writes: PassWrite[] = []
+  let leftTop = input.leftTop
+  // Held arrivals land when the reader leaves the top and comes back. Sitting
+  // at the top is not leaving it: the rows would push the one being read down.
+  if (input.top > AT_TOP) leftTop = true
+  else if (input.cause === 'scroll' && leftTop) {
+    leftTop = false
+    writes.push({ kind: 'releaseHeld' })
+  }
+  // The open article is the list's own block of flow, and it is what keeps its
+  // row listed whatever the filter reads it as; that is only right while the
+  // piece is on screen (see {@link articleOutOfBand}).
+  if (input.cause === 'scroll'
+    && articleOutOfBand(input.entries, input.offsets, input.top, input.height) !== null) {
+    writes.push({ kind: 'closeArticle' })
+  }
+  // Rows above the band that were read on the way here were kept only so the
+  // list would not move; the anchor holds the position now, and a flat list has
+  // no section to fade them out, so the band is what lets them go.
+  if (input.filter === 'unread') {
+    const band = windowOf({
+      entries: input.entries, offsets: input.offsets, groupFloor: input.groupFloor,
+      top: input.top, height: input.height, groupBy: input.groupBy,
+    })
+    // The row the open article hangs off is held: it is above the band while the
+    // piece is being read, and releasing it would take the article with it.
+    const settled = settledAbove(input.entries, band.start, input.read)
+    if (settled.length >= input.trimAt) writes.push({ kind: 'trim', ids: settled })
+  }
+  // A row counts as read once it has been on screen long enough to be seen and
+  // the viewport has scrolled past it; with the preference off, nothing is timed
+  // and nothing is marked, and the clock goes with the preference.
+  if (!input.markOnScroll) return { writes: writes, seen: new Map<string, number>(), leftTop: leftTop }
+  const seen = new Map(input.seen)
+  for (const id of seen.keys()) {
+    if (!input.itemIndex.has(id) || input.read.has(id)) seen.delete(id)
+  }
+  const reads = scrollReads({
+    entries: input.entries,
+    offsets: input.offsets,
+    index: input.itemIndex,
+    top: input.top,
+    height: input.height,
+    seen: seen,
+    read: input.read,
+    now: input.now,
+  })
+  for (const row of reads.entering) seen.set(row[0], row[1])
+  for (const id of reads.leaving) seen.delete(id)
+  // Implicit marks keep their rows: a row must not vanish from under the
+  // pointer. The section releases them once it has nothing unread left.
+  if (reads.readIds.length) writes.push({ kind: 'mark', ids: reads.readIds })
+  return { writes: writes, seen: seen, leftTop: leftTop }
 }

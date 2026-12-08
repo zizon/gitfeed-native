@@ -37,28 +37,28 @@ export function DisplayPrefs({ state, controller, t }: {
           <Switch
             checked={hideEmpty}
             label={t('pref.hideEmpty')}
-            onChange={function (value) { controller.setHideEmpty(value) }}
+            onChange={function (value) { controller.prefs.setHideEmpty(value) }}
           />
         ))}
         {prefRow(t('pref.markOnScroll'), (
           <Switch
             checked={markOnScroll}
             label={t('pref.markOnScroll')}
-            onChange={function (value) { controller.setMarkOnScroll(value) }}
+            onChange={function (value) { controller.prefs.setMarkOnScroll(value) }}
           />
         ))}
         {prefRow(t('pref.showDigest'), (
           <Switch
             checked={showDigest}
             label={t('pref.showDigest')}
-            onChange={function (value) { controller.setShowDigest(value) }}
+            onChange={function (value) { controller.prefs.setShowDigest(value) }}
           />
         ))}
         {prefRow(t('pref.interestOrder'), (
           <Switch
             checked={interestOrder}
             label={t('pref.interestOrder')}
-            onChange={function (value) { controller.setInterestOrder(value) }}
+            onChange={function (value) { controller.prefs.setInterestOrder(value) }}
           />
         ))}
       </div>
@@ -71,7 +71,7 @@ export function DisplayPrefs({ state, controller, t }: {
                 key={entry[0]}
                 active={groupBy === entry[0]}
                 aria-pressed={groupBy === entry[0]}
-                onClick={function () { controller.setGroupBy(entry[0]) }}
+                onClick={function () { controller.prefs.setGroupBy(entry[0]) }}
               >
                 {t(entry[1])}
               </Pill>

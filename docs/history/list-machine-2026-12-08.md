@@ -411,3 +411,106 @@ its §9. It proposed trimming at one row for flat lists (§10) and this review
 disagrees — one rebuild per row is what the batch avoids — and it read the pass's
 "one write per pass" convention as sound, which §2/F6 also concludes but for a
 different reason: the convention is sound, the *re-entry* it forces is the cost.
+
+## 8. Follow-through
+
+The review was written on one day and the work landed over the next two, so this
+is where it stands rather than a rewrite of the record.
+
+- **F1–F3** (the pass's cause, the top latch, the hidden pane) fixed in
+  `6ce20b3`, with a component test each, and each test checked to fail with its
+  fix reverted.
+- **F6, the first cut** — the pass is a plan: `passOf` in `window.ts` decides,
+  the component applies the writes in the reader's order and stops at the first
+  that acts, and the dwell clock and the top latch are its outputs rather than
+  refs it reaches into. Every rule is unchanged, the existing component suite
+  needed no edit, and the pass now has a unit suite of its own. What it does
+  *not* do is let two writes act in one pass: several still rebuild the list, and
+  the second one's inputs would be stale. That opens up once F7 composes the
+  close into the anchor rule, because then the removals above the edge are paid
+  for by one rule instead of two.
+- **F10, the second cut** — `useViewport` owns the element ref, the drawn offset,
+  the measured height, the DOM-fresh offset, the coalescing frame and `place()`
+  (write, read the clamp back, sync the height). The frame's cancellation moved
+  into the hook, so a commit cannot cancel a pending pass. A hook rather than a
+  component, because the machine has one virtualized surface and the cycle reads
+  better in one file.
+- **F7, the third** — the close is a preprocessing step, not a second anchoring
+  rule: `withoutArticle(entries, offsets, top)` splices the block out and takes
+  its above-edge part out of the offset, and `scrollAfterRebuild` then answers
+  everything else that left in the same render. The special branch is gone
+  (`articleGone`/`articleAbove` with it), and a close that drops the open row no
+  longer comes up one row short: the component test for that case lands on 726
+  with the old pay-back and on the row with the composed one.
+- **F9 and F8** — `drawn` now carries the selection as well (`{entries,
+  offsets, scope, current}`), so `lastSelected` is gone and a rebuild compares
+  against the one record of what the last paint showed; and the scroll frame
+  reads `refs.view` (set by the layout effect that commits a render), so a pass
+  scheduled before a scope change answers with the list that was committed
+  rather than the one that heard the scroll.
+- **F4, the `hold` half** — the flag is a set of surface ids: each mounted list
+  says for itself whether it has rows, and unmounting removes its entry. The
+  page and the Sidebar tab no longer overwrite each other, and a surface that
+  goes away cannot leave a hold behind. The component case mounts a second list
+  with no rows on the same controller and asserts the first one's hold survives
+  it. The *ownership* half of F4 — refusing a close or a trim the instance did
+  not see — is still open.
+- **F5, the deep cut** — `listOf` draws by one map now: `kept`, a
+  `ReadonlyMap<id, 'pointer' | 'open'>` the controller builds from the
+  transport's keep and the open article. A kept row is listed whatever the
+  filter says (the scope — source or query — still decides, because that is the
+  reader asking for a different list), which closes the Starred hole the review
+  proved: unstarring the open row used to drop it and the block with it. The
+  trim no longer takes a `held` argument at all — the row an article hangs off
+  is a release candidate like any other, because its listing rests on its own
+  reason, not the pointer's keep. `countInViewOf` follows the same rule, and the
+  component takes the count from the controller so there is one place it is
+  computed. Covered at the derivation (the Starred case), the controller (open,
+  unstar, still listed; close keeps it while the read keep holds; the trim then
+  hands it back) and the pass (the open row is released like any other).
+- **F12, the enforceability half** — the list's cache key now carries the
+  transport's `rowStamp`, and the two sets that decide which rows are listed
+  (`sticky`, `held`) are `StampedSet`s whose every mutation bumps it. A new view
+  field cannot be silently cached out: `tests/architecture.test.mjs` reads the
+  fields off `ReaderView` and requires each to be named in the key, in the epoch
+  bucket, or in the stamped bucket — adding a fourth way is a decision the test
+  has to grow. The view also lost the two fields `listOf` never read (`feeds`,
+  `uncategorized`), which is how the ratchet can be exact.
+- **F11** is closed by the `hold` cut: a surface that unmounts deletes its entry,
+  so the flag cannot outlive the list that set it.
+- **F13** is accepted, not fixed: the component reads the list, the count and the
+  held count from the controller during render, and it is correct only because
+  the store is synchronous and every change to those facts arrives with a
+  publish. Publishing the derived list would rebuild it on every quiet refresh,
+  which is the cost the epoch design exists to avoid. It stays a wart with a
+  named reason rather than a fix.
+- **The list's machinery, out of the component** — `ItemList.tsx` was 840 lines
+  with seven hooks, the pass applier and the scroll rebuilds in it, so the
+  component's composition was buried under the engine. It is 143 lines now (the
+  component and its JSX) and `src/client/list-hooks.ts` holds the machinery; the
+  eight orphaned doc comments the earlier extractions had left behind were
+  deleted with it.
+- **The command surface, grouped** — the Controller was 51 flat peers on one
+  object (stable at 51 across v3.10.0, v3.11.0 and 3.12.0 — wide rather than
+  growing), so `trimSticky` and `setRailWidth` were neighbours. Three members
+  nothing called (`subscribe`, `markCounts`, `groupKey`) were deleted, and the
+  rest moved under the nouns they act on: `list`, `reading`, `marks`, `scope`,
+  `prefs`, `feeds`, `git` — 48 commands in eight named parts, with `get`,
+  `reader`, `mount`, `unmount`, `dispose` and `dismissToast` left on the object
+  itself. A rename across 66 call sites and the two DOM fixtures, no semantics
+  touched.
+- **The section fade** — the review listed it among the gaps, and it was a real
+  defect: its timer was keyed on the entries array, which gets a new identity on
+  every render (a toast, a marker, any publish), so the fade restarted before it
+  could finish and a finished section stayed faded where it stood instead of
+  leaving. The timer is keyed on the finished set now and reads the entries
+  through a ref; the component test renders ten times inside the fade window and
+  asserts the section still leaves — which fails with the old dependency.
+- **F4's ownership half** is closed by *design*, and the reason is worth
+  stating: the pass can only close a block its own `entries` draw
+  (`articleOutOfBand` finds the article entry in this instance's list), and both
+  mounted surfaces build the same entries from the same controller, so a close
+  always belongs to the surface that saw the block leave its window. The
+  remaining cross-surface case — one surface's band having scrolled past the
+  piece while the other still shows it — is the reader's own scroll in the
+  surface they scrolled, so no guard is wanted.

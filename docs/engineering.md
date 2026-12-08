@@ -185,6 +185,23 @@ is a record plus module functions — `createGitfeed`, `createJobRunner`,
 file carries an exemption and no function carries a directive; the rule is the
 same everywhere.
 
+### Naming
+
+A file, its default export and the class or type it carries use one name. In
+`src/client`, a component module is `PascalCase` and exports that component
+(`ItemList.tsx` → `ItemList`); a surface's internals are `<surface>-parts.tsx`
+and export what the surface uses (`item-list-parts.tsx`, `feed-rail-parts.tsx`,
+`filter-bar-parts.tsx`); a group of small widgets keeps a plural file name
+(`Controls.tsx`, `Launchers.tsx`, `Placeholders.tsx`, `Status.tsx`) and exports
+its leaves. A module named for a subject says which subject: `dom-hooks.ts`
+watches the document, `list-hooks.ts` is the list's machinery. A value's name is
+a word the code already uses elsewhere for that thing, and one thing gets one
+word — the left pane is the rail everywhere (`gf-railpane`, `railW`,
+`setRailHidden`, `FeedRail`), not `source` in the styles and `rail` in the code.
+`tests/architecture.test.mjs` holds the two mechanical halves of this (file named
+for its export, one word for the rail) so the convention cannot erode one file
+at a time.
+
 The thresholds are a ratchet at the code's current worst, so new debt fails
 while existing code needs no rewrite. Every file is now under the 600-line cap;
 a file that outgrows it splits along the seams the steps already have.

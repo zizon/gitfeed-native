@@ -11,16 +11,16 @@ import {
   MenuSurface,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { Chevron } from '../icons.js'
-import { useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../hooks.js'
+import { useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../dom-hooks.js'
 import type { ClientState, GitfeedRailProps } from '../types.js'
 import type { Controller } from '../types.js'
 import type { Translate } from '../locales.js'
 import { FeedRail } from './FeedRail.js'
 import { ItemList } from './ItemList.js'
 import { IconButton } from './Controls.js'
-import { FilterTabs, SearchBox } from './FilterBar.js'
+import { FilterTabs, SearchBox } from './filter-bar-parts.js'
 import { ErrorState } from './Placeholders.js'
-import { DisplayPrefs } from './Prefs.js'
+import { DisplayPrefs } from './DisplayPrefs.js'
 import { jobOf, RefreshState } from './Status.js'
 import { jobWords } from '../job-words.js'
 import { Toasts } from './Toasts.js'
@@ -95,13 +95,13 @@ function RailMenu({ state, controller, t, onClose, anchorRef }: {
         <IconDownloadOutlineRegular size={14} />,
         t('action.pull'),
         state.busy.pull || !state.allowGit || !state.git || !state.git.repo,
-        function () { void controller.runAction('pull') },
+        function () { void controller.git.runAction('pull') },
       )}
       {actionRow(
         <IconBranchOutlineRegular size={14} />,
         t('action.sync'),
         state.busy.sync || !state.allowGit || !state.git || !state.git.repo,
-        function () { void controller.runAction('sync') },
+        function () { void controller.git.runAction('sync') },
       )}
       <div className="gf-menu-info" title={syncJob?.error ?? undefined}>
         {syncJob && syncJob.enabled ? [sync.cadence, sync.next].filter(Boolean).join(' · ') : t('status.autoSyncOff')}
@@ -156,7 +156,7 @@ function RailBar({ state, controller, t, searchRef, feedsOpen, menuOpen, onToggl
   feedTriggerRef: RefObject<HTMLButtonElement | null>
   moreRef: RefObject<HTMLSpanElement | null>
 }) {
-  const feedLabel = state.feedId ? controller.feedTitle(state.feedId) : t('feed.all')
+  const feedLabel = state.feedId ? controller.feeds.feedTitle(state.feedId) : t('feed.all')
   const fetchRunning = !!jobOf(state, 'fetch')?.running
   return (
     <>
@@ -177,7 +177,7 @@ function RailBar({ state, controller, t, searchRef, feedsOpen, menuOpen, onToggl
           label={fetchRunning ? t('status.running') : t('action.fetchHint')}
           spin={fetchRunning}
           disabled={state.busy.fetch || fetchRunning}
-          onClick={function () { void controller.runAction('fetch') }}
+          onClick={function () { void controller.git.runAction('fetch') }}
         />
         <span className="gf-rail-more" ref={moreRef}>
           <IconButton

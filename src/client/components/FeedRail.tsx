@@ -216,12 +216,12 @@ function useRailActions(
   openNewFolder: (id: string) => void
 } {
   function pick(id: string | null) {
-    controller.selectFeed(id)
+    controller.scope.selectFeed(id)
     if (onPick) onPick()
   }
 
   async function confirmRemove(id: string) {
-    const ok = await controller.removeFeed(id)
+    const ok = await controller.feeds.removeFeed(id)
     setPendingRemove(null)
     if (ok && onPick) onPick()
   }
@@ -233,7 +233,7 @@ function useRailActions(
   async function createFolder(id: string, value: string) {
     const name = value.trim()
     if (!name) return
-    const ok = await controller.setFeedFolder(id, name)
+    const ok = await controller.feeds.setFeedFolder(id, name)
     if (ok) setCreating(null)
   }
 

@@ -37,6 +37,32 @@ const stateRequests = readdirSync(clientDir, { recursive: true })
   .filter((name) => readFileSync(path.join(clientDir, name), 'utf8').includes("'/state'"))
 ok(stateRequests.length === 0, 'no client module asks the Host for its state', stateRequests)
 
+// One answer to "when is the list rebuilt": every fact the derivation reads is
+// either in the cache key or covered by an epoch bump. A field added to the view
+// without that decision is how a row gets cached out of the list — the 3.12.0
+// report, mechanically — and it is silent, so the ratchet asks the question
+// before a field can land without an answer.
+const deriveText = readFileSync(path.join(clientDir, 'derive.ts'), 'utf8')
+const viewBody = deriveText.match(/export interface ReaderView \{([\s\S]*?)\n\}/)
+const viewFields = viewBody ? [...viewBody[1].matchAll(/^ {2}(\w+):/gm)].map((match) => match[1]) : []
+const controllerText = readFileSync(path.join(clientDir, 'controller.ts'), 'utf8')
+const keyBody = controllerText.match(/const key = \[([\s\S]*?)\]\.join/)
+const keyText = keyBody ? keyBody[1] : ''
+// Three ways a fact can reach the key, and a field belongs to one of them by
+// name here — adding a fourth way is a decision this list has to grow, not a
+// field that slips through.
+// `listEpoch`: bumped by every writer of a new item model, the read and starred
+// sets, and a search answer.
+const EPOCH = new Set(['items', 'read', 'starred', 'searchIds'])
+// The transport's `rowStamp`: the pointer's keeps and the held arrivals live in
+// stamped sets, so every mutation of either moves the key.
+const STAMPED = new Set(['kept', 'heldArrivals'])
+const unkeyed = viewFields.filter(function (name) {
+  return !EPOCH.has(name) && !STAMPED.has(name) && keyText.indexOf(name) === -1
+})
+ok(viewFields.length >= 8, 'the list view is read', viewFields.length)
+ok(unkeyed.length === 0, 'every fact the list is derived from is in its cache key or the epoch', unkeyed)
+
 // One place decides that an answer is a failure. A command that inspects `ok`
 // itself is the per-call handling growing back — and it duplicated a catch once.
 const okSites = readdirSync(clientDir, { recursive: true })
@@ -80,6 +106,33 @@ const copies = sources.filter((name) => {
   return /function \w+\(\w+: unknown\): string \{/.test(text) && text.includes("|| 'unknown error'")
 })
 ok(copies.length === 0, 'no module keeps its own error-message helper', copies)
+
+// A component module is named for what it exports. `ItemList.tsx` exports
+// `ItemList`, and `Prefs.tsx` used to export `DisplayPrefs` while a `FilterBar.tsx`
+// exported no `FilterBar` — the file list stopped telling a reader what was in a
+// file. Two shapes are allowed instead of a same-name export: a surface's
+// internals (`*-parts.tsx`, kebab, any exports) and a group of small widgets
+// (plural file, several leaf components), and both are named here so a new
+// exception is a decision rather than a slip.
+const COMPONENTS = path.join(repoRoot, 'src', 'client', 'components')
+const WIDGET_GROUPS = new Set(['Controls.tsx', 'Launchers.tsx', 'Placeholders.tsx', 'Status.tsx'])
+const misnamed = []
+for (const name of readdirSync(COMPONENTS).filter((entry) => entry.endsWith('.tsx'))) {
+  if (name.includes('-') || WIDGET_GROUPS.has(name)) continue
+  const text = readFileSync(path.join(COMPONENTS, name), 'utf8')
+  const base = name.replace(/\.tsx$/, '')
+  const exported = new RegExp(`export (?:function|const|class) ${base}\\b`)
+  if (!exported.test(text)) misnamed.push(name)
+}
+ok(misnamed.length === 0, 'a component file is named for the component it exports', misnamed)
+
+// One word per thing on the left pane: it is the rail. The classes and the
+// component names said `source` and `rail` at once, so a reader looking for the
+// pane's styles could not guess which.
+const styleText = readdirSync(path.join(repoRoot, 'src', 'client', 'styles'))
+  .map((name) => readFileSync(path.join(repoRoot, 'src', 'client', 'styles', name), 'utf8'))
+  .join('\n')
+ok(!/gf-source/.test(styleText), 'the left pane\'s classes say rail, not source', /gf-source[a-z-]*/g.exec(styleText))
 
 // A bin path npm accepts: it normalizes `bin/*` and silently drops anything
 // else at publish time, which is how a released package lost its CLI while the

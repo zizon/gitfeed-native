@@ -27,8 +27,8 @@ if (esbuild === undefined) {
     ])
     const windowModule = await import(pathToFileURL(bundle).href)
     const {
-      articleOutOfBand, groupFloorOf, lowerBound, offsetIndex, scrollAfterRebuild, scrollReads,
-      settledAbove, windowOf,
+      articleOutOfBand, groupFloorOf, lowerBound, offsetIndex, passOf, scrollAfterRebuild,
+      scrollReads, settledAbove, windowOf, withoutArticle,
     } = windowModule
 
     const row = (id, h = 10) => ({ kind: 'row', key: id, item: { id: id }, h: h })
@@ -157,6 +157,126 @@ if (esbuild === undefined) {
     ok(articleOutOfBand(flat, flatOffsets, 900, 100) === null, 'with no article open there is nothing to close')
     ok(articleOutOfBand(underRow0, underOffsets, 60, 0) === null, 'an unmeasured viewport closes nothing')
 
+    // Closing a piece is the block leaving the flow; the anchor rule answers the
+    // rest of what moved with it, which is why this is a preprocessing step and
+    // not a second anchoring rule.
+    const closing = spliced(100, 1, 50)
+    const closingOffsets = offsetIndex(closing)
+    const midBlock = withoutArticle(closing, closingOffsets, 30)
+    ok(
+      midBlock.entries.length === closing.length - 1
+        && !midBlock.entries.some(function (entry) { return entry.kind === 'article' }),
+      'the block is out of the flow', midBlock.entries.length,
+    )
+    ok(midBlock.top === 10, 'the part of it above the edge comes out of the offset', midBlock.top)
+    ok(midBlock.offsets[1] === 10 && midBlock.offsets[2] === 20,
+      'and the rows after it move up by the block', midBlock.offsets.slice(0, 3))
+    ok(withoutArticle(closing, closingOffsets, 100).top === 50,
+      'a block wholly above the edge gives back its whole height')
+    ok(withoutArticle(closing, closingOffsets, 0).top === 0,
+      'a block wholly below it gives back nothing')
+    const untouched = withoutArticle(flat, flatOffsets, 205)
+    ok(untouched.entries === flat && untouched.offsets === flatOffsets && untouched.top === 205,
+      'with no article open the list is handed back unchanged')
+
+    // The pass: what one viewport pass asks the reader for. This is the list's
+    // whole side-effect surface, so every rule is checked here against a
+    // snapshot — including the two the component used to decide for itself.
+    const indexOfRows = (entries) => {
+      const map = new Map()
+      entries.forEach((entry, i) => { if (entry.kind === 'row') map.set(entry.item.id, i) })
+      return map
+    }
+    const decision = (patch) => {
+      const entries = patch.entries || flat
+      return passOf(Object.assign({
+        entries: entries,
+        offsets: offsetIndex(entries),
+        groupFloor: groupFloorOf(entries),
+        groupBy: 'none',
+        itemIndex: indexOfRows(entries),
+        top: 0,
+        height: 100,
+        cause: 'scroll',
+        read: new Set(),
+        filter: 'unread',
+        markOnScroll: true,
+        current: null,
+        leftTop: false,
+        seen: new Map(),
+        now: 1000,
+        trimAt: 24,
+      }, patch))
+    }
+    const kinds = (plan) => plan.writes.map((write) => write.kind).join(',')
+
+    // Back at the top after leaving it is where a refresh's held rows land, and
+    // only the reader's own scroll can do that.
+    const landed = decision({ leftTop: true })
+    ok(kinds(landed) === 'releaseHeld' && landed.leftTop === false,
+      'coming back to the top asks for the held rows', [kinds(landed), landed.leftTop])
+    const rebuilt = decision({ leftTop: true, cause: 'rebuild' })
+    ok(kinds(rebuilt) === '' && rebuilt.leftTop === true,
+      'a rebuild that moved the offset to the top is not the reader coming back', [kinds(rebuilt), rebuilt.leftTop])
+    ok(kinds(decision({ leftTop: false })) === '', 'nothing held and no latch lands nothing')
+    const away = decision({ top: 100 })
+    ok(away.leftTop === true && kinds(away) === '', 'leaving the top sets the latch and writes nothing', away.leftTop)
+
+    // A piece the reader has scrolled whole past an edge is closed; a rebuild
+    // that leaves it off the window is not the reader leaving it.
+    const withPiece = spliced(100, 1, 50)
+    ok(kinds(decision({ entries: withPiece, top: 0 })) === '', 'a piece in the window is left open')
+    ok(kinds(decision({ entries: withPiece, top: 60 })) === 'closeArticle',
+      'a piece scrolled past the top edge is closed')
+    ok(kinds(decision({ entries: withPiece, top: 60, cause: 'rebuild' })) === '',
+      'and a rebuild that left it there does not close it')
+    ok(kinds(decision({ entries: lowArticle, top: 0, height: 600 })) === 'closeArticle',
+      'a piece left below the window is closed as well')
+
+    // The band lets go of read rows it left behind, in one batch, and never the
+    // row the open article is drawn under.
+    const readAbove = new Set(Array.from({ length: 26 }, (_, i) => `r${i}`))
+    const released = decision({ top: 300, read: readAbove })
+    const trimWrite = released.writes.find((write) => write.kind === 'trim')
+    ok(kinds(released) === 'trim' && trimWrite.ids.length === 26,
+      'a batch of read rows above the band is let go', [kinds(released), trimWrite && trimWrite.ids.length])
+    ok(kinds(decision({ top: 300, read: new Set([...readAbove].slice(0, 23)) })) === '',
+      'below the batch size nothing is let go')
+    ok(kinds(decision({ top: 300, read: readAbove, filter: 'all' })) === '',
+      'only the Unread list releases what it left behind')
+    // The open row is a candidate for the batch like any other: the reason it
+    // stays listed is its own (`kept`), not the pointer's keep the trim releases.
+    const heldPlan = decision({ top: 300, read: readAbove })
+    ok(heldPlan.writes.find((write) => write.kind === 'trim').ids.includes('r1'),
+      'the row the open article hangs off is let go like any other read row',
+      heldPlan.writes.find((write) => write.kind === 'trim').ids)
+
+    // The rows the scroll read are marked only once they have been seen for the
+    // dwell and the band has carried the edge over them.
+    const readPlan = decision({ top: 100, seen: new Map([['r0', 0]]), now: 5000 })
+    ok(kinds(readPlan) === 'mark' && readPlan.writes[0].ids.join(',') === 'r0',
+      'a row seen for the dwell and scrolled past is read', kinds(readPlan))
+    ok(kinds(decision({ top: 100, seen: new Map([['r0', 0]]), now: 500 })) === '',
+      'a row that only flashed past is not read')
+    const untimed = decision({ top: 100, seen: new Map([['r0', 0]]), now: 5000, markOnScroll: false })
+    ok(kinds(untimed) === '' && untimed.seen.size === 0,
+      'with the preference off nothing is timed and the clock is dropped', [kinds(untimed), untimed.seen.size])
+    ok(!decision({ top: 100, seen: new Map([['gone', 0]]) }).seen.has('gone'),
+      'a clock for a row the list no longer holds is dropped')
+    ok(decision({ top: 100 }).seen.has('r10'),
+      'and a row the band just showed starts its clock')
+    ok(kinds(decision({ top: 100, seen: new Map([['r0', 0]]), now: 5000, read: new Set(['r0']) })) === '',
+      'a row already read is neither timed nor marked')
+
+    // The order is the reader's: land what is held, close what was scrolled
+    // away from, let the band's rows go, and only then count the read.
+    const together = decision({
+      entries: withPiece, top: 400, read: readAbove, leftTop: true,
+      seen: new Map([['r30', 0]]), now: 5000,
+    })
+    ok(kinds(together) === 'closeArticle,trim,mark',
+      'every decision can be asked for in one plan, in the reader\'s order', kinds(together))
+
     // A rebuild under a live viewport: the entry under the edge has to stay
     // under the edge. This is the transition the component applies before it
     // paints, and the one whose absence showed up as the list jumping.
@@ -240,12 +360,11 @@ if (esbuild === undefined) {
     ok(settledAbove(flat, 16, new Set()).length === 0, 'an unread list settles nothing')
     ok(settledAbove(flat, 500, read).length === 4, 'a scroll past the end settles every read row above it')
     ok(settledAbove(grouped, 40, new Set(['a29', 'b0'])).join(',') === 'a29,b0', 'section headers are not rows to settle')
-    // The row the open article hangs off is above the band while the piece is
-    // read, and releasing it would take the article out of the list with it.
-    ok(settledAbove(flat, 16, read, 'r1').join(',') === 'r0,r5',
-      'the held row is never settled, whatever its read state', settledAbove(flat, 16, read, 'r1'))
-    ok(settledAbove(flat, 16, read, null).join(',') === 'r0,r1,r5',
-      'and nothing else is held with no article open', settledAbove(flat, 16, read, null))
+    // The row the open article hangs off is a candidate like any other: what
+    // keeps it listed is its own reason, not the pointer's keep this releases.
+    ok(settledAbove(flat, 16, read).join(',') === 'r0,r1,r5',
+      'every read row above the band settles, whichever row the article is on',
+      settledAbove(flat, 16, read))
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

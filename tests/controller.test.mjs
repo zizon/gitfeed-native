@@ -134,7 +134,7 @@ if (engine === undefined || esbuild === undefined) {
       date: new Date().toISOString(), author: '', summary: `<p>${title} body</p>`,
     })
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    const ids = (controller) => controller.getList().map((row) => row.id)
+    const ids = (controller) => controller.list.getList().map((row) => row.id)
     /** Every surface the test opened, and the stream it opened it on. */
     const streams = new Map()
     function createController(t, prefs) {
@@ -179,9 +179,9 @@ if (engine === undefined || esbuild === undefined) {
     }))
     const sized = createController(t, createPrefs())
     ok(sized.get().railW === 300, 'a stored width comes back as it was stored', sized.get().railW)
-    sized.setRailWidth(5000)
+    sized.prefs.setRailWidth(5000)
     ok(sized.get().railW === 460, 'and a wider request is clamped to the range the constant names', sized.get().railW)
-    sized.setRailWidth(10)
+    sized.prefs.setRailWidth(10)
     ok(sized.get().railW === 150, 'as is a narrower one', sized.get().railW)
     sized.dispose()
     storage.clear()
@@ -209,12 +209,12 @@ if (engine === undefined || esbuild === undefined) {
     }))
     const panel = createController(t, createPrefs())
     ok(panel.get().railHidden === false, 'the source list starts shown', panel.get().railHidden)
-    panel.setRailHidden(true)
+    panel.prefs.setRailHidden(true)
     ok(panel.get().railHidden === true, 'the reader can hide it', panel.get().railHidden)
     ok(panel.get().railW === 300, 'and its width is kept for when it comes back', panel.get().railW)
     ok(JSON.parse(storage.get('gitfeed.prefs')).railHidden === true,
       'the choice is stored for the next visit', storage.get('gitfeed.prefs'))
-    panel.setRailHidden(false)
+    panel.prefs.setRailHidden(false)
     ok(panel.get().railHidden === false && JSON.parse(storage.get('gitfeed.prefs')).railHidden === false,
       'and bringing it back is stored as well', storage.get('gitfeed.prefs'))
     panel.dispose()
@@ -228,32 +228,32 @@ if (engine === undefined || esbuild === undefined) {
     ok(ids(controller).join(',') === 'a,b', 'the list is the loaded rows', ids(controller))
 
     // A row marked by scrolling is retained, and a rebuild does not drop it.
-    controller.mark(['a'], true, true)
+    controller.reading.mark(['a'], true, true)
     host.read = ['a']
     host.items = [item('c', 'Gamma'), item('a', 'Alpha'), item('b', 'Beta')]
     await loaded(controller)
     ok(ids(controller).includes('a'), 'a retained row survives a rebuild', ids(controller))
-    controller.trimSticky(['a'])
+    controller.list.trimSticky(['a'])
     ok(!ids(controller).includes('a'), 'and the band trim lets it go', ids(controller))
 
     // Escape is a scope change: it clears what the old scope was holding.
-    controller.setQuery('beta')
+    controller.scope.setQuery('beta')
     await sleep(0)
     ok(ids(controller).join(',') === 'b', 'a search narrows the list', ids(controller))
-    controller.mark(['b'], true, true)
+    controller.reading.mark(['b'], true, true)
     host.read = ['a', 'b']
     ok(ids(controller).includes('b'), 'a retained row stays listed under the search', ids(controller))
-    controller.escape()
+    controller.reading.escape()
     ok(!ids(controller).includes('b'), 'Escape lets the retained rows go with the query', ids(controller))
 
     // Opening an article retains its row; marking it unread puts it back.
     host.items = [item('e', 'Epsilon')].concat(host.items)
     await loaded(controller)
-    controller.select('e')
+    controller.reading.select('e')
     ok(ids(controller).includes('e'), 'opening an article keeps its row listed', ids(controller))
-    controller.toggleRead()
+    controller.reading.toggleRead()
     ok(ids(controller).includes('e'), 'marking it unread keeps it listed', ids(controller))
-    controller.toggleRead()
+    controller.reading.toggleRead()
     host.read = host.read.concat(['e'])
     host.items = [item('f', 'Zeta')].concat(host.items)
     await loaded(controller)
@@ -268,18 +268,43 @@ if (engine === undefined || esbuild === undefined) {
     const starring = createController(t, createPrefs())
     await loaded(starring)
     ok(starring.get().current === null, 'no article is open when a row is starred')
-    starring.toggleStar('s2')
+    starring.reading.toggleStar('s2')
     ok(starring.get().starred.has('s2'), 'the row is starred at once', [...starring.get().starred])
     await sleep(20)
     ok(host.stars.length && host.stars.at(-1).ids.join() === 's2' && host.stars.at(-1).star === true,
       'and the Host is asked for that row', host.stars)
     ok(host.marks.filter((mark) => mark.ids.includes('s2')).length === 0, 'starring a row does not mark it read')
-    starring.setFilter('starred')
+    starring.scope.setFilter('starred')
     ok(ids(starring).join(',') === 's2', 'the Starred filter lists it', ids(starring))
-    starring.toggleStar('s2')
+    starring.reading.toggleStar('s2')
     ok(!ids(starring).includes('s2'), 'unstarring it in the Starred view drops the row at once', ids(starring))
     ok(starring.get().starred.size === 0, 'and the mark is gone', [...starring.get().starred])
     starring.dispose()
+
+    // --- the open row is kept whatever the filter says ---
+    // Under Starred, unstarring the open row used to drop it — and the article
+    // drawn under it — while the reader was looking at it: the exemption had
+    // been written into the Unread branch only. One map of reasons answers for
+    // every filter now.
+    host.items = [item('k1', 'Starred one'), item('k2', 'Starred two')]
+    host.read = []
+    host.starred = ['k1', 'k2']
+    const keptOpen = createController(t, createPrefs())
+    await loaded(keptOpen)
+    keptOpen.scope.setFilter('starred')
+    ok(ids(keptOpen).join(',') === 'k1,k2', 'the Starred view lists both rows', ids(keptOpen))
+    keptOpen.reading.select('k1')
+    keptOpen.reading.toggleStar('k1')
+    ok(!keptOpen.get().starred.has('k1'), 'the open row is unstarred', [...keptOpen.get().starred])
+    ok(ids(keptOpen).join(',') === 'k1,k2', 'and it is still listed, because the article hangs off it', ids(keptOpen))
+    keptOpen.reading.closeArticle()
+    // Two reasons, two lifetimes: opening took a read keep for the row, so it
+    // stays listed until that keep is let go — after which the filter has it
+    // back and the unstar the reader made decides.
+    ok(ids(keptOpen).join(',') === 'k1,k2', 'closing does not drop the row its read keep still holds', ids(keptOpen))
+    keptOpen.list.trimSticky(['k1'])
+    ok(ids(keptOpen).join(',') === 'k2', 'and once that keep is gone the filter has it back', ids(keptOpen))
+    keptOpen.dispose()
 
     // --- a refresh that lands under the reader moves no rows ---
     // A fetch brings rows older than the newest ones on screen, so they land
@@ -290,22 +315,22 @@ if (engine === undefined || esbuild === undefined) {
     host.starred = []
     const still = createController(t, createPrefs())
     await loaded(still)
-    ok(still.getList().length === 3, 'the list starts with the archive as loaded', still.getList().length)
+    ok(still.list.getList().length === 3, 'the list starts with the archive as loaded', still.list.getList().length)
 
     // The reader is scrolled into the list when the refresh lands.
-    still.setHold(true)
+    still.list.setHold('page', true)
     const added = item('r4', 'Row four')
     host.items = [host.items[0], host.items[1], added, host.items[2]]
     await loaded(still)
     ok(!ids(still).includes('r4'), 'a row that arrived under the reader is held back', ids(still))
-    ok(still.getList().length === 3, 'and the rows being read do not move', still.getList().length)
-    ok(still.countInView() === 4, 'the header still counts it as something to read', still.countInView())
+    ok(still.list.getList().length === 3, 'and the rows being read do not move', still.list.getList().length)
+    ok(still.list.countInView() === 4, 'the header still counts it as something to read', still.list.countInView())
 
     // Coming back to the top is where new rows belong.
-    still.setHold(false)
-    still.releaseHeld()
+    still.list.setHold('page', false)
+    still.list.releaseHeld()
     ok(ids(still).includes('r4'), 'at the top the held row lands', ids(still))
-    ok(still.getList().length === 4, 'and the list is whole again', still.getList().length)
+    ok(still.list.getList().length === 4, 'and the list is whole again', still.list.getList().length)
 
     // --- the open article's row is not taken out from under it ---
     // A refresh can move the read state under the row the block is drawn in: a
@@ -316,17 +341,17 @@ if (engine === undefined || esbuild === undefined) {
     host.starred = []
     const keeping = createController(t, createPrefs())
     await loaded(keeping)
-    keeping.select('k1')
+    keeping.reading.select('k1')
     await sleep(0)
     ok(ids(keeping).join(',') === 'k1,k2', 'the row stays listed while the article is open', ids(keeping))
-    keeping.trimSticky(['k1'])
+    keeping.list.trimSticky(['k1'])
     ok(ids(keeping).join(',') === 'k1,k2', 'a trim that releases the kept row leaves the open row listed', ids(keeping))
     // The list closes the piece itself once it has scrolled it off the window, so
     // the close has to say whether it closed one: a no-op must not republish the
     // snapshot a scroll pass is answering for.
-    ok(keeping.closeArticle() === true, 'closing the open article reports the close')
+    ok(keeping.reading.closeArticle() === true, 'closing the open article reports the close')
     ok(ids(keeping).join(',') === 'k2', 'closing gives the read row back to its filter', ids(keeping))
-    ok(keeping.closeArticle() === false, 'and closing again has nothing to report')
+    ok(keeping.reading.closeArticle() === false, 'and closing again has nothing to report')
 
     // --- a list on screen is a position to protect, top or not ---
     // The surface says it is showing a list; the transport holds whatever a
@@ -337,14 +362,14 @@ if (engine === undefined || esbuild === undefined) {
     host.starred = []
     const holding = createController(t, createPrefs())
     await loaded(holding)
-    holding.setHold(true)
-    ok(holding.heldCount() === 0, 'nothing is held while nothing new has arrived', holding.heldCount())
+    holding.list.setHold('page', true)
+    ok(holding.list.heldCount() === 0, 'nothing is held while nothing new has arrived', holding.list.heldCount())
     host.items = [item('h0', 'Hold zero')].concat(host.items)
     await loaded(holding)
-    ok(!ids(holding).includes('h0') && holding.heldCount() === 1,
+    ok(!ids(holding).includes('h0') && holding.list.heldCount() === 1,
       'a row that arrives on a list at its top is held, not inserted under the reader', ids(holding))
-    ok(holding.countInView() === 3, 'and the count still says it is there', holding.countInView())
-    holding.releaseHeld()
+    ok(holding.list.countInView() === 3, 'and the count still says it is there', holding.list.countInView())
+    holding.list.releaseHeld()
     ok(ids(holding).includes('h0'), 'asking for it lands it', ids(holding))
     ok(holding.get().fresh.has('h0'), 'and it fades in where it belongs', [...holding.get().fresh])
 
@@ -353,29 +378,29 @@ if (engine === undefined || esbuild === undefined) {
     host.items = [item('h-1', 'Hold minus one')].concat(host.items)
     await loaded(holding)
     ok(!ids(holding).includes('h-1'), 'another arrival is held while the list is still', ids(holding))
-    await holding.runAction('fetch')
+    await holding.git.runAction('fetch')
     ok(ids(holding).includes('h-1'), 'an explicit refresh lands the rows it was holding', ids(holding))
 
     // The first frame of a new stream is the baseline, not a change to hold
     // back: a surface that just came on screen has no position yet.
     host.items = [item('h-2', 'Hold minus two')].concat(host.items)
-    holding.reconnect()
+    holding.git.reconnect()
     lastSource.fire('open')
     lastSource.fire('welcome', welcome())
     await sleep(0)
     ok(ids(holding).includes('h-2'), 'the first frame after reconnecting lands its rows', ids(holding))
-    ok(holding.heldCount() === 0, 'and holds none of them', holding.heldCount())
+    ok(holding.list.heldCount() === 0, 'and holds none of them', holding.list.heldCount())
     holding.dispose()
 
     // A scope change is the other way out: the reader moved the list themselves.
-    still.setHold(true)
+    still.list.setHold('page', true)
     host.items = [item('r5', 'Row five')].concat(host.items)
     await loaded(still)
     ok(!ids(still).includes('r5'), 'another arrival is held while reading', ids(still))
-    still.setQuery('row')
+    still.scope.setQuery('row')
     await sleep(0)
     ok(ids(still).includes('r5'), 'a search lets the held row go with the old scope', ids(still))
-    still.escape()
+    still.reading.escape()
 
     // With no surface asking to hold it, a refresh lands as it always did.
     const arriving = createController(t, createPrefs())
@@ -397,12 +422,12 @@ if (engine === undefined || esbuild === undefined) {
     host.starred = []
     const marker = createController(t, createPrefs())
     await loaded(marker)
-    const rowsBefore = marker.getList().length
+    const rowsBefore = marker.list.getList().length
     ok(rowsBefore === 2, 'the list starts with both rows', rowsBefore)
-    marker.mark(['m1'], true, true)
+    marker.reading.mark(['m1'], true, true)
     await sleep(500)
     ok(host.marks.some((mark) => mark.ids.includes('m1')), 'the mark reaches the Host', host.marks)
-    ok(marker.getList().length === rowsBefore, 'and the rows the reader was on stay as they were', marker.getList().length)
+    ok(marker.list.getList().length === rowsBefore, 'and the rows the reader was on stay as they were', marker.list.getList().length)
     marker.dispose()
 
     // --- a query the reader replaced is cancelled, not just ignored ---
@@ -414,8 +439,8 @@ if (engine === undefined || esbuild === undefined) {
     host.items = [item('q1', 'Tides one')]
     host.read = []
     await loaded(searching)
-    searching.setQuery('tides')
-    searching.setQuery('one')
+    searching.scope.setQuery('tides')
+    searching.scope.setQuery('one')
     await sleep(20)
     ok(host.searchSignals.length >= 2, 'both queries reached the Host', host.searchSignals.length)
     ok(host.searchSignals[0].aborted === true, 'and the replaced one was aborted', host.searchSignals.map((signal) => signal.aborted))
@@ -430,10 +455,10 @@ if (engine === undefined || esbuild === undefined) {
     host.items = [item('s1', 'Tides one'), item('s2', 'Mountains two')]
     host.read = []
     await loaded(answering)
-    answering.setQuery('tides')
+    answering.scope.setQuery('tides')
     await sleep(30)
     ok(ids(answering).join(',') === 's1', 'the answer for the query in the box lists its rows', ids(answering))
-    answering.setQuery('mountains')
+    answering.scope.setQuery('mountains')
     ok(ids(answering).length === 0, 'and a query with no answer yet lists nothing, not the old answer', ids(answering))
     await sleep(30)
     ok(ids(answering).join(',') === 's2', 'until its own answer lands', ids(answering))
@@ -444,7 +469,7 @@ if (engine === undefined || esbuild === undefined) {
     host.items = [item('k1', 'K one')]
     host.read = []
     await loaded(marking)
-    await marking.mark(['k1'], true, true)
+    await marking.reading.mark(['k1'], true, true)
     ok(host.marks.some((mark) => mark.ids.includes('k1')), 'a settled mark promise means the Host has it', host.marks.length)
     marking.dispose()
 
@@ -465,11 +490,11 @@ if (engine === undefined || esbuild === undefined) {
     host.items = []
     host.read = []
     await loaded(refusing)
-    const refusedAdd = await refusing.addFeed('https://example.com/none', 'News')
+    const refusedAdd = await refusing.feeds.addFeed('https://example.com/none', 'News')
     ok(refusedAdd === false, 'a refused add answers false for the form', refusedAdd)
     ok(!!refusing.get().toast && refusing.get().toast.error === true && refusing.get().toast.text.includes('no feed at that URL'),
       'and the reason the Host gave is the one shown', refusing.get().toast)
-    await refusing.runAction('fetch')
+    await refusing.git.runAction('fetch')
     ok(!!refusing.get().toast && refusing.get().toast.error === true && refusing.get().toast.text.includes('two feeds failed'),
       'a failed fetch is reported once, through the same path', refusing.get().toast)
     refusing.dispose()
@@ -489,14 +514,14 @@ if (engine === undefined || esbuild === undefined) {
     await loaded(attentive)
     ok(attentive.get().ranks.get('f1') === 2.5, 'the welcome carries the order the rail will draw', Array.from(attentive.get().ranks.entries()))
 
-    attentive.select('o1')
+    attentive.reading.select('o1')
     await sleep(0)
     ok(host.attention.length === 1 && host.attention[0].kind === 'open' && host.attention[0].item === 'o1' && host.attention[0].feed === 'f1',
       'opening a row is recorded against its source', host.attention)
-    attentive.select('o1')
+    attentive.reading.select('o1')
     await sleep(0)
     ok(host.attention.length === 1, 'and opening it again in the same session is not a second act', host.attention)
-    attentive.toggleStar('o2')
+    attentive.reading.toggleStar('o2')
     await sleep(10)
     ok(host.attention.some((act) => act.kind === 'star' && act.item === 'o2'), 'starring a row is a second one', host.attention)
 
@@ -512,7 +537,7 @@ if (engine === undefined || esbuild === undefined) {
     await sleep(0)
     ok(attentive.get().ranks.get('f1') === 2.5, 'a delta carrying newer scores leaves the order where the load put it', Array.from(attentive.get().ranks.entries()))
 
-    attentive.setInterestOrder(false)
+    attentive.prefs.setInterestOrder(false)
     ok(attentive.get().interestOrder === false, 'the switch turns the order off')
     ok(JSON.parse(storage.get('gitfeed.prefs')).interestOrder === false, 'and the choice is the browser remembers', storage.get('gitfeed.prefs'))
     attentive.dispose()
@@ -527,7 +552,7 @@ if (engine === undefined || esbuild === undefined) {
     const summaryB = '<p>bravo bravo bravo bravo</p>'
     ok(summaryA.length === summaryB.length, 'the two summaries are the same size', [summaryA.length, summaryB.length])
     const digestItem = Object.assign(item('g1', 'Same size'), { summary: summaryA })
-    const beforeDigest = digesting.digest(digestItem)
+    const beforeDigest = digesting.git.digest(digestItem)
     digestItem.summary = summaryB
     streams.get(digesting).fire('delta', {
       t: 'delta',
@@ -538,14 +563,14 @@ if (engine === undefined || esbuild === undefined) {
       items: { updated: [digestItem], added: [], removed: [] },
     })
     await sleep(0)
-    const afterDigest = digesting.digest(digestItem)
+    const afterDigest = digesting.git.digest(digestItem)
     ok(beforeDigest.length > 0 && beforeDigest !== afterDigest,
       'a summary replaced in place is digested again, not served from the cache', [beforeDigest, afterDigest])
     digesting.dispose()
 
     // --- a queued mark is sent before the surface goes ---
     const before = host.marks.length
-    controller.mark(['d'], true, true)
+    controller.reading.mark(['d'], true, true)
     controller.dispose()
     await sleep(20)
     ok(host.marks.length > before, 'a mark queued at dispose time still reaches the Host', host.marks.length - before)

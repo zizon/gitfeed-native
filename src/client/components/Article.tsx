@@ -71,7 +71,7 @@ function ArticleBar({ className, state, controller, t, meta, feed, host, starred
               label={t('action.moveSource')}
               t={t}
               align="end"
-              onMove={function (name) { void controller.setFeedFolder(feed.id, name) }}
+              onMove={function (name) { void controller.feeds.setFeedFolder(feed.id, name) }}
               trigger={function (picker) {
                 return (
                   <IconButton
@@ -90,14 +90,14 @@ function ArticleBar({ className, state, controller, t, meta, feed, host, starred
           icon={<IconStar filled={starred} size={16} />}
           label={starred ? t('action.unstar') : t('action.star')}
           active={starred}
-          onClick={function () { controller.toggleStar() }}
+          onClick={function () { controller.reading.toggleStar() }}
         />
         {/* The mark reads as what the article is now: a filled dot for an
             unread piece, an empty ring once it has been read. */}
         <IconButton
           icon={<IconUnreadDot size={16} filled={unread} />}
           label={t('action.markUnread')}
-          onClick={function () { controller.toggleRead() }}
+          onClick={function () { controller.reading.toggleRead() }}
         />
         {/* The reader already has the link in the title; this hands the same
             address to wherever they want to paste it. */}
@@ -117,7 +117,7 @@ function ArticleBar({ className, state, controller, t, meta, feed, host, starred
         <IconButton
           icon={<IconCloseOutlineRegular size={16} />}
           label={t('action.close')}
-          onClick={function () { controller.closeArticle() }}
+          onClick={function () { controller.reading.closeArticle() }}
         />
       </div>
     </div>

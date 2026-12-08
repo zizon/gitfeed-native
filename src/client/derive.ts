@@ -161,20 +161,22 @@ export interface ReaderView {
   items: readonly Item[]
   read: ReadonlySet<string>
   starred: ReadonlySet<string>
-  feeds: ReadonlyMap<string, Feed>
   filter: Filter
   query: string
   /** Ids the Host matched for `query`; null until it answers. */
   searchIds: { query: string; ids: ReadonlySet<string> } | null
   feedId: string | null
-  /** Rows an implicit mark keeps on screen until the scope changes. */
-  stickyRead: ReadonlySet<string>
+  /**
+   * The rows the list keeps whatever its filter says, and why. A kept row is one
+   * the reader is looking at: the pointer was on it, or the open article hangs
+   * off it. One map, because the rule was three ad-hoc exemptions (the implicit
+   * keep for Unread, the open article for Unread only, nothing for Starred), and
+   * every filter that came later got the row-attached-to-the-reader wrong by
+   * omission.
+   */
+  kept: ReadonlyMap<string, KeptReason>
   /** Arrivals a refresh is holding back while the reader stays where they are. */
   heldArrivals: ReadonlySet<string>
-  /** The article the reader has open, if any: its row stays listed. */
-  current: string | null
-  /** The localized label for a source that has no folder. */
-  uncategorized: string
 }
 
 /**
@@ -186,6 +188,13 @@ export interface ReaderView {
  * @param view - the reader's current filter, query, and scope.
  * @returns the visible rows.
  */
+/** Why a row stays listed whatever the filter says. */
+export type KeptReason =
+  /** The pointer is on it: it was read on the way here and the list must not move. */
+  | 'pointer'
+  /** The open article is drawn under it. */
+  | 'open'
+
 export function listOf(view: ReaderView): Item[] {
   const query = view.query.trim()
   return view.items.filter(function (item) {
@@ -193,15 +202,14 @@ export function listOf(view: ReaderView): Item[] {
     // it would have moved. Hiding it keeps the rows they are reading still;
     // the count still says it is there, because it counts the archive.
     if (view.heldArrivals.has(item.id)) return false
-    // The open article's row is listed while the article is drawn under it. A
-    // refresh can move the read state under that row — a mark from another
-    // surface, a kept row the trim released — and the block must not be taken
-    // out from under the reader by a filter it is no longer subject to.
-    if (view.filter === 'unread' && view.read.has(item.id)
-      && !view.stickyRead.has(item.id) && item.id !== view.current) return false
-    if (view.filter === 'starred' && !view.starred.has(item.id)) return false
+    // A source or a search is the reader asking for a different list, and the
+    // article lives above it; a *filter* is not allowed to take the row out from
+    // under them, which is what `kept` answers.
     if (view.feedId && item.feed !== view.feedId) return false
     if (query && !matchedText(view, item.id)) return false
+    if (view.kept.has(item.id)) return true
+    if (view.filter === 'unread' && view.read.has(item.id)) return false
+    if (view.filter === 'starred' && !view.starred.has(item.id)) return false
     return true
   })
 }
@@ -413,14 +421,19 @@ export function countInViewOf(view: {
   query: string
   searchIds: { query: string; ids: ReadonlySet<string> } | null
   feedId: string | null
+  kept: ReadonlyMap<string, KeptReason>
 }): number {
   const query = view.query.trim()
   let n = 0
   for (const item of view.items) {
     if (view.feedId && item.feed !== view.feedId) continue
-    if (view.filter === 'unread' && view.read.has(item.id)) continue
-    if (view.filter === 'starred' && !view.starred.has(item.id)) continue
     if (query && !matchedText(view, item.id)) continue
+    // The same rule the list draws by, so the header cannot claim the view holds
+    // fewer rows than the list is showing.
+    if (!view.kept.has(item.id)) {
+      if (view.filter === 'unread' && view.read.has(item.id)) continue
+      if (view.filter === 'starred' && !view.starred.has(item.id)) continue
+    }
     n++
   }
   return n

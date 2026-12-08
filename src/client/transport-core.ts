@@ -36,6 +36,42 @@ export const STREAM_ATTEMPTS = 3
 export const STREAM_RETRY_MS = 60000
 
 /** What the transport needs from the controller that owns the published state. */
+/**
+ * A set of ids whose every change bumps a counter.
+ *
+ * The list's cache key has to see two sets the reader never publishes — the
+ * pointer's keeps and the arrivals a refresh is holding back — because both
+ * decide which rows are listed. Bumping inside the set is what makes that a
+ * property of the data rather than a rule every writer has to remember: a
+ * mutation anywhere in the transport moves the key.
+ */
+export class StampedSet extends Set<string> {
+  /** How many changes the set has taken; read it, never set it. */
+  stamp = 0
+
+  add(id: string): this {
+    this.bump()
+    return super.add(id)
+  }
+
+  delete(id: string): boolean {
+    const had = super.delete(id)
+    if (had) this.bump()
+    return had
+  }
+
+  clear(): void {
+    if (this.size === 0) return
+    this.bump()
+    super.clear()
+  }
+
+  private bump(): void {
+    // `Set`'s constructor calls `add` before a subclass field is initialized.
+    this.stamp = (this.stamp || 0) + 1
+  }
+}
+
 export interface TransportPorts {
   /** The two halves as published right now. */
   read(): { data: ReaderData; ui: ReaderUi }
@@ -115,6 +151,12 @@ export interface Transport {
   /** Arrivals held back until the reader leaves the position they would move. */
   readonly held: ReadonlySet<string>
   /**
+   * How many changes those two sets have taken. The list's cache key carries it,
+   * so a mutation anywhere in the transport rebuilds the rows without any writer
+   * having to remember to.
+   */
+  rowStamp: () => number
+  /**
    * Let those arrivals land. Answers whether anything was being held, so the
    * caller rebuilds the list only when the release actually adds rows.
    */
@@ -128,9 +170,9 @@ export interface TransportRecord {
   pendingRead: Set<string>
   pendingUnread: Set<string>
   /** Read rows that stay in the Unread list until the scope changes. */
-  stickyRead: Set<string>
+  stickyRead: StampedSet
   /** Rows a refresh brought in while a surface was showing a list. */
-  heldArrivals: Set<string>
+  heldArrivals: StampedSet
   /** The first frame a (re)opened stream delivers is the baseline, not a change. */
   firstFrame: boolean
   flushTimer: ReturnType<typeof setTimeout> | null

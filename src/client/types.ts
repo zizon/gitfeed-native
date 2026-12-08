@@ -78,42 +78,19 @@ export interface ReaderUi {
 /** The published snapshot both halves merge into: what a surface reads. */
 export type ClientState = ReaderData & ReaderUi
 
-export interface Controller {
-  get(): ClientState
-  subscribe(listener: () => void): () => void
-  /**
-   * The published snapshot the renderer binds into a `useReader(selector)`
-   * prop; a reader never writes through it.
-   */
-  reader: ReaderSource
+/** The list's viewport bookkeeping: its rows, and the keeps that hold them. */
+export interface ControllerList {
   getList(): Item[]
-  /** Replace the stream; the reader holds no state request to make. */
-  reconnect(): void
+  /** How many rows the current view has, counted from the archive. */
+  countInView(): number
+  /** How many rows a refresh is holding back until the reader asks for them. */
+  heldCount(): number
   /**
-   * Mark rows; resolves when the Host has the flush, rejects when it did not.
-   * @param ids - item ids.
-   * @param value - target read state.
-   * @param [keepList] - keep the rows listed until the scope changes.
+   * Say whether the surface with this id is showing a list with rows. A refresh
+   * lands its rows on a list that has none, and holds them for one that has rows
+   * the reader is looking at.
    */
-  mark(ids: string[], value: boolean, keepList?: boolean): Promise<void>
-  select(id: string): void
-  /** Close the open article; says whether one was open. */
-  closeArticle(): boolean
-  selectFeed(id: string | null): void
-  setFilter(filter: Filter): void
-  setQuery(query: string): void
-  move(offset: number): void
-  toggleRead(): void
-  /** Star or unstar one item; the open article when no id is given. */
-  toggleStar(id?: string): void
-  openCurrent(): void
-  escape(): void
-  markAll(): void
-  markCounts(): MarkCounts
-  markEverything(): void
-  undoMark(): void
-  /** Clear the transient banner, called when the shared toast has finished. */
-  dismissToast(): void
+  setHold(surface: string, value: boolean): void
   /** Let go of rows a section the reader finished was holding on screen. */
   releaseSticky(ids: string[]): void
   /**
@@ -123,34 +100,69 @@ export interface Controller {
    */
   trimSticky(ids: string[]): boolean
   /**
-   * Tell the reader whether a surface is showing a list it wants held still.
-   * A refresh lands its rows on a list that has none, and holds them for one
-   * that has rows the reader is looking at.
-   */
-  setHold(value: boolean): void
-  /** How many rows a refresh is holding back until the reader asks for them. */
-  heldCount(): number
-  /**
    * Let the arrivals a refresh held back land.
    * @returns whether that rebuilt the list.
    */
   releaseHeld(): boolean
-  /** How many rows the current view has, counted from the archive. */
-  countInView(): number
+}
+
+/** What the reader does with a row: open it, mark it, move through it. */
+export interface ControllerReading {
+  /**
+   * Mark rows; resolves when the Host has the flush, rejects when it did not.
+   * @param ids - item ids.
+   * @param value - target read state.
+   * @param [keepList] - keep the rows listed until the scope changes.
+   */
+  mark(ids: string[], value: boolean, keepList?: boolean): Promise<void>
+  /** Open a row's article, or close it with null. */
+  select(id: string | null): void
+  /** Close the open article; says whether one was open. */
+  closeArticle(): boolean
+  /** Move the selection by rows; the list reveals it. */
+  move(offset: number): void
+  toggleRead(): void
+  /** Star or unstar one item; the open article when no id is given. */
+  toggleStar(id?: string): void
+  openCurrent(): void
+  /** Esc: close the article, then clear the query, then the source. */
+  escape(): void
+}
+
+/** Bulk marking, by the scope the reader points at. */
+export interface ControllerMarks {
+  markAll(): void
+  markEverything(): void
   markGroup(key: string): void
   markFeed(feedId: string): void
   markFolder(folder: string): void
+  /** Take back the last explicit scope mark. */
+  undoMark(): void
+}
+
+/** What the list is showing: the filter, the query, the source. */
+export interface ControllerScope {
+  selectFeed(id: string | null): void
+  setFilter(filter: Filter): void
+  setQuery(query: string): void
+}
+
+/** The display preferences the reader chooses, stored per browser. */
+export interface ControllerPrefs {
   setGroupBy(value: string): void
   setHideEmpty(value: boolean): void
   setMarkOnScroll(value: boolean): void
   setShowDigest(value: boolean): void
   setInterestOrder(value: boolean): void
-  digest(item: Item): string
   setFolderOpen(name: string, open: boolean): void
   /** The source list's width, as its divider's drag writes it. */
   setRailWidth(width: number): void
   /** Collapse or show the source list; the choice is a preference. */
   setRailHidden(hidden: boolean): void
+}
+
+/** The subscriptions, and the names the surfaces draw them by. */
+export interface ControllerFeeds {
   addFeed(url: string, folder: string): Promise<boolean>
   /**
    * Merge or replace the subscription list from an OPML document.
@@ -163,13 +175,45 @@ export interface Controller {
   exportOpml(): Promise<boolean>
   removeFeed(id: string): Promise<boolean>
   setFeedFolder(id: string, folder: string): Promise<boolean>
+  feedTitle(id: string): string
+  feedFolder(id: string): string
+}
+
+/** The repository side: the git actions and the digest a row's body is cached by. */
+export interface ControllerGit {
+  /** Run one git action (fetch, pull, sync) and settle when the Host has. */
   runAction(name: string): Promise<void>
+  /** Replace the stream; the reader holds no state request to make. */
+  reconnect(): void
+  digest(item: Item): string
+}
+
+/**
+ * The reader's command surface, grouped by what each part acts on.
+ *
+ * It is one object with named parts rather than forty-odd peers: a call says
+ * what it is about (`controller.list.trimSticky`), and a new command has an
+ * obvious home instead of joining a flat list that nothing describes.
+ */
+export interface Controller {
+  get(): ClientState
+  /**
+   * The published snapshot the renderer binds into a `useReader(selector)`
+   * prop; a reader never writes through it.
+   */
+  reader: ReaderSource
+  /** Clear the transient banner, called when the shared toast has finished. */
+  dismissToast(): void
   mount(): void
   unmount(): void
   dispose(): void
-  feedTitle(id: string): string
-  feedFolder(id: string): string
-  groupKey(item: Item): string
+  list: ControllerList
+  reading: ControllerReading
+  marks: ControllerMarks
+  scope: ControllerScope
+  prefs: ControllerPrefs
+  feeds: ControllerFeeds
+  git: ControllerGit
 }
 
 /** What each marking scope would touch, shown in the mark-read menu. */

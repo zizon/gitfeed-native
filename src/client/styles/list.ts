@@ -148,10 +148,10 @@ export const LIST = `
   /* The section still leaves, it just does not fade on the way out. */
   .gf-fade { transition: none; }
   /* The fold happens, it just lands at once. */
-  .gf-sourcepane,
-  .gf-sourcepane.fading .gf-sourceclip,
-  .gf-sourcepane.fading .gf-splitter,
-  .gf-sourceclip,
+  .gf-railpane,
+  .gf-railpane.fading .gf-railclip,
+  .gf-railpane.fading .gf-splitter,
+  .gf-railclip,
   .gf-spine { transition: none; animation: none; }
 }
 @media (hover: hover) {

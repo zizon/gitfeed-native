@@ -19,7 +19,7 @@ export function Toasts({ toast, controller, t }: {
       label: t('toast.undo'),
       onClick: function () {
         controller.dismissToast()
-        controller.undoMark()
+        controller.marks.undoMark()
       },
     }]
     : undefined

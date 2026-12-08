@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { domModules, esbuildBin, finish, ok, repoRoot, skip } from './harness.mjs'
+import { groupedController } from './fixtures.mjs'
 
 const esbuild = esbuildBin()
 const dom = domModules()
@@ -170,23 +171,25 @@ if (esbuild === undefined || dom === null) {
         trimmed: [],
         current: null,
         closes: 0,
+        holds: new Set(),
       }
       // The controller caches the list by what it is made of, like the real
       // one: an unchanged render must hand the component the same array, or
       // every render would look like a rebuild to it.
       let cachedKey = null
       let cachedList = []
-      const controller = {
+      const controller = groupedController({
         getList() {
           const key = db.items.length + '|' + db.items.map(function (item) { return item.id }).join(',')
             + '|' + [...db.read].sort().join(',')
             + '|' + [...db.sticky].sort().join(',')
             + '|' + [...db.held].sort().join(',')
+            + '|' + (db.current || '')
           if (key !== cachedKey) {
             cachedKey = key
             cachedList = db.items.filter(function (item) {
               if (db.held.has(item.id)) return false
-              if (db.read.has(item.id) && !db.sticky.has(item.id)) return false
+              if (db.read.has(item.id) && !db.sticky.has(item.id) && item.id !== db.current) return false
               return true
             })
           }
@@ -198,7 +201,11 @@ if (esbuild === undefined || dom === null) {
           db.held.clear()
           return true
         },
-        setHold(value) { db.hold = value },
+        setHold(surface, value) {
+          if (value) db.holds.add(surface)
+          else db.holds.delete(surface)
+          db.hold = db.holds.size > 0
+        },
         releaseSticky(ids) { for (const id of ids) db.sticky.delete(id) },
         trimSticky(ids) {
           for (const id of ids) db.sticky.delete(id)
@@ -236,7 +243,7 @@ if (esbuild === undefined || dom === null) {
         digest() { return '' },
         feedTitle(id) { return id },
         feedFolder() { return 'Uncategorized' },
-      }
+      })
       function state() {
         const byId = new Map(db.items.map(function (item) { return [item.id, item] }))
         return {
@@ -377,6 +384,34 @@ if (esbuild === undefined || dom === null) {
     await act(async function () { root.unmount() })
     container.replaceChildren()
 
+    // --- a close pays for everything that leaves with the block ---
+    // The open row is listed while its block is drawn, even after the trim has
+    // let go of its keep. Scrolling the piece out therefore drops the row in the
+    // same render as the block, and the offset has to give back both heights —
+    // a rule that paid only for the block would jump the list by one row.
+    const dropping = fixture(100)
+    await mount(dropping)
+    dropping.db.current = 'r10'
+    dropping.db.read.add('r10')
+    dropping.db.sticky.add('r10')
+    await render(dropping)
+    await act(async function () { await sleep(30) })
+    ok(scroller().scrollTop === 10 * ROW, 'the piece opens on its row', scroller().scrollTop)
+    dropping.db.sticky.delete('r10')
+    await render(dropping)
+    ok(titles().includes('r10'), 'the open row stays listed once its keep is released')
+    scrollTo(10 * ROW + ROW + ARTICLE_H)
+    await settle(dropping)
+    ok(dropping.db.closes === 1, 'scrolling the piece out closes it', dropping.db.closes)
+    ok(
+      scroller().scrollTop === 10 * ROW,
+      'and the offset pays for the row that left with it',
+      scroller().scrollTop,
+    )
+    ok(!titles().includes('r10'), 'the row is gone from the list', titles().slice(0, 4))
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
     // --- the piece closes once it has been scrolled off the window ---
     // The open article is what keeps its row listed whatever the filter reads it
     // as, which is only right while some of the piece is on screen. Scrolling the
@@ -450,6 +485,55 @@ if (esbuild === undefined || dom === null) {
     await settle(all)
     ok(container.querySelector('.gf-article-slot') !== null, 'and scrolling down to it still finds the piece there')
     ok(reading.db.closes === closesBefore, 'without the reader having to open it again', reading.db.closes)
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
+    // --- two mounted lists share one controller, and each holds for itself ---
+    // The page and the Sidebar tab are the same list on the same controller. A
+    // single flag was last-writer-wins, so a Sidebar list that was empty cleared
+    // the hold the page was relying on and a refresh landed rows under it.
+    const shared = fixture(20)
+    await mount(shared)
+    ok(shared.db.hold === true, 'the list with rows asks to be held still', shared.db.hold)
+    const second = window.document.createElement('div')
+    window.document.body.appendChild(second)
+    const other = createRoot(second)
+    const emptyState = function () {
+      return Object.assign({}, shared.state(), { items: [], byId: new Map(), status: 'ready' })
+    }
+    await act(async function () {
+      other.render(React.createElement(ItemList, { state: emptyState(), controller: shared.controller, t: t }))
+    })
+    ok(shared.db.hold === true, 'a second surface with no rows does not clear the first one\'s hold', shared.db.hold)
+    await act(async function () { other.unmount() })
+    second.remove()
+    ok(shared.db.hold === true, 'and the surface that went away takes its own with it', shared.db.hold)
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
+    // --- a finished section leaves after its fade, whatever else re-renders ---
+    // The timer used to be keyed on the entries array, which gets a new identity
+    // on every render: an unrelated re-render restarted the fade, so a section
+    // that had finished stayed faded where it stood instead of leaving.
+    const fading = fixture(3)
+    for (const item of fading.db.items) {
+      fading.db.read.add(item.id)
+      fading.db.sticky.add(item.id)
+    }
+    const grouped = function () {
+      return Object.assign({}, fading.state(), { groupBy: 'folder', reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'folder' } })
+    }
+    await mount({ state: grouped, controller: fading.controller })
+    await act(async function () { await sleep(30) })
+    ok(container.querySelectorAll('.gf-fade').length > 0, 'the finished section is faded where it stands',
+      container.querySelectorAll('.gf-fade').length)
+    // Renders that change nothing the section depends on must not restart it:
+    // ten of them, closer together than the fade is long.
+    for (let i = 0; i < 10; i++) {
+      await render({ state: grouped, controller: fading.controller })
+      await act(async function () { await sleep(50) })
+    }
+    ok(fading.db.sticky.size === 0, 'the section leaves once its fade is done, not on the next change', fading.db.sticky.size)
     await act(async function () { root.unmount() })
     container.replaceChildren()
 
@@ -576,13 +660,13 @@ if (esbuild === undefined || dom === null) {
         interestOrder: null, busy: {},
         reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'none' },
       }, patch)
-      const controller = {
+      const controller = groupedController({
         selectFeed() {},
         removeFeed() { return Promise.resolve(true) },
         setFeedFolder() { return Promise.resolve(true) },
         addFeed() { return Promise.resolve(true) },
         setRailHidden() {},
-      }
+      })
       return { state: state, controller: controller, compact: compact }
     }
     async function renderRail(env) {

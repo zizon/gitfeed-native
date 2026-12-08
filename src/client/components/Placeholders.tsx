@@ -19,7 +19,7 @@ export function ErrorState({ state, controller, t }: {
         <Button
           variant="primary"
           size="sm"
-          onClick={function () { controller.reconnect() }}
+          onClick={function () { controller.git.reconnect() }}
         >
           {t('action.retry')}
         </Button>

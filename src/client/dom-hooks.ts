@@ -1,4 +1,6 @@
-/** React hooks and the one-keyboard-owner arbitration for multiple surfaces. */
+// The hooks that watch the document: mounting, width, outside clicks, popover
+// focus, and the one-keyboard-owner arbitration for multiple surfaces. The list's
+// own machinery is `list-hooks.ts`; a module named for its subject says which.
 
 import { focusWithoutRing, isBehindModal, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useLayoutEffect, useRef, useState } from './react.js'
@@ -173,32 +175,32 @@ export function useKeyboard(
         case 'j':
         case 'ArrowDown':
           event.preventDefault()
-          controller.move(1)
+          controller.reading.move(1)
           break
         case 'k':
         case 'ArrowUp':
           event.preventDefault()
-          controller.move(-1)
+          controller.reading.move(-1)
           break
         case 'm':
           event.preventDefault()
-          controller.toggleRead()
+          controller.reading.toggleRead()
           break
         case 's':
           event.preventDefault()
-          controller.toggleStar()
+          controller.reading.toggleStar()
           break
         case 'o':
           event.preventDefault()
-          controller.openCurrent()
+          controller.reading.openCurrent()
           break
         case 'u':
           event.preventDefault()
-          controller.setFilter('unread')
+          controller.scope.setFilter('unread')
           break
         case 'a':
           event.preventDefault()
-          controller.setFilter('all')
+          controller.scope.setFilter('all')
           break
         case '/':
           event.preventDefault()
@@ -206,7 +208,7 @@ export function useKeyboard(
           break
         case 'Escape':
           event.preventDefault()
-          controller.escape()
+          controller.reading.escape()
           break
         default:
           break

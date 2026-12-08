@@ -103,7 +103,7 @@ if (engine === undefined || esbuild === undefined) {
     const { createController, createPrefs } = await import(pathToFileURL(bundle).href)
     const t = function (key, params) { return params ? `${key}:${JSON.stringify(params)}` : key }
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    const ids = (controller) => controller.getList().map((row) => row.id)
+    const ids = (controller) => controller.list.getList().map((row) => row.id)
     const item = (id, date, title) => ({
       id: id,
       feed: 'f1',
@@ -165,7 +165,7 @@ if (engine === undefined || esbuild === undefined) {
     stream.fire('delta', delta(9, { read: { add: ['b'], remove: [] } }))
     await sleep(0)
     ok(!ids(controller).includes('b'), 'a row read elsewhere leaves the unread list', ids(controller))
-    ok(controller.countInView() === 3, 'and the count follows it', controller.countInView())
+    ok(controller.list.countInView() === 3, 'and the count follows it', controller.list.countInView())
 
     // --- a removal leaves the list and the star ---
     stream.fire('delta', delta(10, { items: { added: [], updated: [], removed: ['a'] }, starred: { add: [], remove: ['a'] } }))
@@ -176,9 +176,9 @@ if (engine === undefined || esbuild === undefined) {
     stream.fire('delta', delta(11, { starred: { add: ['c'], remove: [] } }))
     await sleep(0)
     ok(controller.get().starred.has('c'), 'a star made elsewhere is held', [...controller.get().starred])
-    controller.setFilter('starred')
+    controller.scope.setFilter('starred')
     ok(ids(controller).join() === 'c', 'and the Starred view lists it', ids(controller))
-    controller.setFilter('unread')
+    controller.scope.setFilter('unread')
 
     // --- a row that arrives under the reader is held, exactly as over HTTP ---
     const still = createController(t, createPrefs())
@@ -191,14 +191,14 @@ if (engine === undefined || esbuild === undefined) {
       item('r3', '2026-11-01T10:00:00.000Z'),
     ]))
     await sleep(0)
-    still.setHold(true)
+    still.list.setHold('page', true)
     stillStream.fire('delta', delta(4, { items: { added: [item('r4', '2026-11-02T12:00:00.000Z')], updated: [], removed: [] } }))
     await sleep(0)
     ok(!ids(still).includes('r4'), 'a row that arrives under the reader is held back', ids(still))
-    ok(still.getList().length === 3, 'and the rows being read do not move', still.getList().length)
-    ok(still.countInView() === 4, 'the header still counts it', still.countInView())
-    still.setHold(false)
-    still.releaseHeld()
+    ok(still.list.getList().length === 3, 'and the rows being read do not move', still.list.getList().length)
+    ok(still.list.countInView() === 4, 'the header still counts it', still.list.countInView())
+    still.list.setHold('page', false)
+    still.list.releaseHeld()
     ok(ids(still).includes('r4'), 'at the top the held row lands', ids(still))
 
     // --- a row the wire cut is read when its article opens ---
@@ -211,11 +211,11 @@ if (engine === undefined || esbuild === undefined) {
     ]))
     await sleep(0)
     ok(capped.get().byId.get('long').summary.length === 400, 'the list row holds a digest', capped.get().byId.get('long').summary.length)
-    capped.select('long')
+    capped.reading.select('long')
     await sleep(10)
     ok(capped.get().byId.get('long').summary.length === LONG.full.length, 'opening the article reads the whole body', capped.get().byId.get('long').summary.length)
     ok(http.bodies === 1, 'with one request for that one row', http.bodies)
-    capped.select('long')
+    capped.reading.select('long')
     await sleep(10)
     ok(http.bodies === 1, 'and not another while it is open', http.bodies)
 
@@ -271,8 +271,8 @@ if (engine === undefined || esbuild === undefined) {
     await sleep(0)
     const emptiedStream = FakeEventSource.instances[FakeEventSource.instances.length - 1]
     emptiedStream.fire('welcome', welcome(9, [item('gone', '2026-11-09T10:00:00.000Z')], ['gone']))
-    emptied.setFilter('unread')
-    emptied.setHold(true)
+    emptied.scope.setFilter('unread')
+    emptied.list.setHold('page', true)
     ok(ids(emptied).length === 0, 'the unread list holds nothing after its last row is read', ids(emptied))
     emptiedStream.fire('delta', delta(10, {
       items: { added: [item('fresh', '2026-11-09T11:00:00.000Z')], updated: [], removed: [] },

@@ -80,3 +80,41 @@ export function sampleLibrary(count = 32) {
 function ndjson(ids) {
   return ids.map(function (id) { return `${JSON.stringify({ id })}\n` }).join('')
 }
+
+/** The controller's groups, for a fake built as one flat object. */
+const GROUPS = {
+  list: ['getList', 'countInView', 'heldCount', 'setHold', 'releaseSticky', 'trimSticky', 'releaseHeld'],
+  reading: ['mark', 'select', 'closeArticle', 'move', 'toggleRead', 'toggleStar', 'openCurrent', 'escape'],
+  marks: ['markAll', 'markEverything', 'markGroup', 'markFeed', 'markFolder', 'undoMark'],
+  scope: ['selectFeed', 'setFilter', 'setQuery'],
+  prefs: ['setGroupBy', 'setHideEmpty', 'setMarkOnScroll', 'setShowDigest', 'setInterestOrder',
+    'setFolderOpen', 'setRailWidth', 'setRailHidden'],
+  feeds: ['addFeed', 'importOpml', 'exportOpml', 'removeFeed', 'setFeedFolder', 'feedTitle', 'feedFolder'],
+  git: ['runAction', 'reconnect', 'digest'],
+}
+
+/**
+ * A fake controller: the flat object a test writes, grouped the way the real one
+ * is. Only the members the test defined are carried, so a member the components
+ * call but the test did not is still a plain failure.
+ * @param flat - flat name to function, plus the published snapshot's own members.
+ * @returns the grouped surface.
+ */
+export function groupedController(flat) {
+  const out = {}
+  const taken = new Set()
+  for (const [group, names] of Object.entries(GROUPS)) {
+    const part = {}
+    for (const name of names) {
+      if (typeof flat[name] === 'function') {
+        part[name] = flat[name]
+        taken.add(name)
+      }
+    }
+    out[group] = part
+  }
+  for (const [name, value] of Object.entries(flat)) {
+    if (!taken.has(name)) out[name] = value
+  }
+  return out
+}

@@ -158,6 +158,7 @@ if (esbuild === undefined || dom === null) {
     const createRoot = domClient.createRoot || domClient.default.createRoot
 
     const { GitfeedPage } = await import(pathToFileURL(bundle).href)
+    const { groupedController } = await import('./fixtures.mjs')
 
     const t = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key)
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -166,7 +167,7 @@ if (esbuild === undefined || dom === null) {
     // The command surface the page and its panes reach for. Only what they
     // call while a page with no rows is on screen, plus the toggle under test.
     function controller() {
-      return {
+      return groupedController({
         get() { return state },
         subscribe() { return function () {} },
         reader: { getSnapshot() { return state }, subscribe() { return function () {} } },
@@ -216,7 +217,7 @@ if (esbuild === undefined || dom === null) {
         feedTitle(id) { return id },
         feedFolder() { return '' },
         groupKey() { return 'g' },
-      }
+      })
     }
 
     const base = {
@@ -268,7 +269,7 @@ if (esbuild === undefined || dom === null) {
     // The pane's easing is off while the divider is dragged: the edge has to
     // follow the pointer rather than chase it (the app's frames do the same for
     // their columns).
-    const splitter = container.querySelector('.gf-sourcepane .gf-splitter')
+    const splitter = container.querySelector('.gf-railpane .gf-splitter')
     await act(async function () {
       splitter.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 300 }))
     })
@@ -282,10 +283,10 @@ if (esbuild === undefined || dom === null) {
     // when that fade is over does the rail leave and the spine arrive.
     state = Object.assign({}, base, { railHidden: true })
     await render()
-    const pane = container.querySelector('.gf-sourcepane')
+    const pane = container.querySelector('.gf-railpane')
     ok(pane !== null && pane.className.includes('folded') && pane.className.includes('fading'),
       'the pane starts folding and its content fades where it stands', pane && pane.className)
-    ok(container.querySelector('.gf-sourceclip .gf-feedrail') !== null,
+    ok(container.querySelector('.gf-railclip .gf-feedrail') !== null,
       'the content is still mounted while it fades')
     ok(container.querySelector('.gf-spine') === null, 'and the spine has not arrived yet')
     ok(container.querySelector('.gf-listpane') !== null, 'the rows keep the width it gave up')
@@ -311,7 +312,7 @@ if (esbuild === undefined || dom === null) {
       'which asks for the list back', calls.railHidden)
     state = Object.assign({}, base, { railHidden: false })
     await render()
-    const opening = container.querySelector('.gf-sourcepane')
+    const opening = container.querySelector('.gf-railpane')
     ok(opening !== null && !opening.className.includes('folded'),
       'the pane opens', opening && opening.className)
     ok(container.querySelector('.gf-feedrail') !== null, 'with its content mounted at once')

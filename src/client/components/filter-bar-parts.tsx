@@ -50,7 +50,7 @@ export function FilterTabs({ filter, controller, t, compact }: {
               key={entry[0]}
               active={filter === entry[0]}
               aria-pressed={filter === entry[0]}
-              onClick={function () { controller.setFilter(entry[0]) }}
+              onClick={function () { controller.scope.setFilter(entry[0]) }}
             >
               {t(entry[1])}
             </Pill>
@@ -73,7 +73,7 @@ export function FilterTabs({ filter, controller, t, compact }: {
       label={t('filter.label')}
       value={filter}
       items={items}
-      onChange={function (next) { controller.setFilter(next) }}
+      onChange={function (next) { controller.scope.setFilter(next) }}
     />
   )
 }
@@ -101,7 +101,7 @@ export function SearchBox({ controller, t, value, inputRef, compact }: {
     const next = event.target.value
     setText(next)
     clearTimeout(timer.current)
-    timer.current = window.setTimeout(function () { controller.setQuery(next) }, 120)
+    timer.current = window.setTimeout(function () { controller.scope.setQuery(next) }, 120)
   }
   return (
     <Input

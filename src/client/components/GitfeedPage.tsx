@@ -14,17 +14,17 @@ import {
   focusWithoutRing,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { DEFAULT_RAIL, RAIL_MAX, RAIL_MIN } from '../constants.js'
-import { useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../hooks.js'
+import { useKeyboard, useMount, useOutsideClose, usePopoverFocus } from '../dom-hooks.js'
 import type { ClientState, Controller, GitfeedPageProps } from '../types.js'
 import type { Translate } from '../locales.js'
 import { clamp } from '../util.js'
 import { IconRss } from '../icons.js'
 import { FeedRail } from './FeedRail.js'
 import { ItemList } from './ItemList.js'
-import { FILTER_PANEL_ID, FilterTabs, filterTabId, SearchBox } from './FilterBar.js'
+import { FILTER_PANEL_ID, FilterTabs, filterTabId, SearchBox } from './filter-bar-parts.js'
 import { IconButton } from './Controls.js'
 import { ErrorState } from './Placeholders.js'
-import { DisplayPrefs } from './Prefs.js'
+import { DisplayPrefs } from './DisplayPrefs.js'
 import { GitStatus } from './Status.js'
 import { Toasts } from './Toasts.js'
 
@@ -44,13 +44,13 @@ function SourcePane({ state, controller, t, foldSettled, spineRef, onResizeStart
 }) {
   return (
     <div
-      className={`gf-sourcepane${state.railHidden ? ' folded' : ''}${state.railHidden && !foldSettled ? ' fading' : ''}`}
+      className={`gf-railpane${state.railHidden ? ' folded' : ''}${state.railHidden && !foldSettled ? ' fading' : ''}`}
     >
       {state.railHidden && foldSettled
         ? null
         : (
           <>
-            <div className="gf-sourceclip">
+            <div className="gf-railclip">
               <FeedRail state={state} controller={controller} t={t} />
             </div>
             <div
@@ -59,7 +59,7 @@ function SourcePane({ state, controller, t, foldSettled, spineRef, onResizeStart
               aria-orientation="vertical"
               title={t('action.resize')}
               onPointerDown={onResizeStart}
-              onDoubleClick={function () { controller.setRailWidth(DEFAULT_RAIL) }}
+              onDoubleClick={function () { controller.prefs.setRailWidth(DEFAULT_RAIL) }}
             />
           </>
         )}
@@ -73,7 +73,7 @@ function SourcePane({ state, controller, t, foldSettled, spineRef, onResizeStart
               icon={<IconPanelLeftOutlineRegular size={16} />}
               label={t('action.expandSources')}
               size={20}
-              onClick={function () { controller.setRailHidden(false) }}
+              onClick={function () { controller.prefs.setRailHidden(false) }}
             />
           </div>
         )
@@ -175,7 +175,7 @@ function usePaneResize(
     const total = rootRef.current ? rootRef.current.clientWidth : 1200
     setDragging(true)
     function move(moveEvent: PointerEvent) {
-      controller.setRailWidth(clamp(start + (moveEvent.clientX - startX), RAIL_MIN, Math.min(RAIL_MAX, total - 360)))
+      controller.prefs.setRailWidth(clamp(start + (moveEvent.clientX - startX), RAIL_MIN, Math.min(RAIL_MAX, total - 360)))
     }
     function up() {
       window.removeEventListener('pointermove', move)
@@ -292,7 +292,7 @@ function PageToolbar({ state, controller, t, searchRef, prefsRef, prefsOpen, onP
             icon={<IconRefreshOutlineRegular size={13} />}
             aria-label={fetchTip}
             disabled={state.busy.fetch}
-            onClick={function () { void controller.runAction('fetch') }}
+            onClick={function () { void controller.git.runAction('fetch') }}
           >
             <span className="gf-actbtn-label">{state.busy.fetch ? t('status.running') : t('action.fetch')}</span>
           </Button>
@@ -308,7 +308,7 @@ function PageToolbar({ state, controller, t, searchRef, prefsRef, prefsOpen, onP
             icon={<IconDownloadOutlineRegular size={13} />}
             aria-label={pullTip}
             disabled={state.busy.pull || !state.allowGit || !state.git || !state.git.repo}
-            onClick={function () { void controller.runAction('pull') }}
+            onClick={function () { void controller.git.runAction('pull') }}
           >
             <span className="gf-actbtn-label">{t('action.pull')}</span>
           </Button>
@@ -321,7 +321,7 @@ function PageToolbar({ state, controller, t, searchRef, prefsRef, prefsOpen, onP
             icon={<IconBranchOutlineRegular size={13} />}
             aria-label={syncTip}
             disabled={state.busy.sync || !state.allowGit || !state.git || !state.git.repo}
-            onClick={function () { void controller.runAction('sync') }}
+            onClick={function () { void controller.git.runAction('sync') }}
           >
             <span className="gf-actbtn-label">{t('action.sync')}</span>
           </Button>

@@ -18,9 +18,8 @@ import {
   groupKey,
   countInViewOf,
   listOf,
-  markCountsOf,
 } from './derive.js'
-import type { ReaderView } from './derive.js'
+import type { KeptReason, ReaderView } from './derive.js'
 import { RAIL_MAX, RAIL_MIN } from './constants.js'
 import { messageOf } from '../shared/errors.js'
 import type { Prefs, PrefsStore } from './prefs.js'
@@ -30,7 +29,6 @@ import type {
   ClientState,
   Controller,
   Filter,
-  MarkCounts,
   ReaderData,
   ReaderSource,
   ReaderUi,
@@ -107,7 +105,8 @@ interface ControllerRecord {
   /** Rows whose body is being read, so an article opening twice reads it once. */
   bodyRequests: Set<string>
   /** Whether a surface is showing a list it wants held still. */
-  hold: boolean
+  /** Which mounted lists are showing rows: a surface that unmounts drops out. */
+  hold: Set<string>
   attentionSent: Set<string>
   transport: Transport
 }
@@ -139,7 +138,7 @@ export function createController(t: Translate, prefs: PrefsStore): Controller {
     searchSeq: 0,
     searchAbort: null,
     bodyRequests: new Set<string>(),
-    hold: false,
+    hold: new Set<string>(),
     attentionSent: new Set<string>(),
     transport: null as unknown as Transport,
   }
@@ -162,11 +161,11 @@ export function createController(t: Translate, prefs: PrefsStore): Controller {
 
 /** Whether a refresh should hold its rows: a list is on screen to protect. */
 function holdNow(rec: ControllerRecord): boolean {
-  // A list with nothing on screen has no position to protect. The flag can
-  // outlive the list that set it — a scroll to the end, then the filter
+  // A list with nothing on screen has no position to protect. The set can
+  // outlive the list that filled it — a scroll to the end, then the filter
   // emptying it — and no scroll pass would clear it, because an empty list
   // renders no viewport.
-  return rec.hold && getList(rec).length > 0
+  return rec.hold.size > 0 && getList(rec).length > 0
 }
 
 /** The model moved under a query: ask again for the text the reader left in the box. */
@@ -188,59 +187,86 @@ function resetText(rec: ControllerRecord): void {
 }
 
 /** The controller surface, built once the record and the transport exist. */
+/**
+ * The controller's surface, grouped by what each part acts on.
+ *
+ * One flat object of forty-odd methods read as one thing, and nothing said which
+ * of them belong together: `trimSticky` and `setRailWidth` were neighbours. The
+ * groups are the nouns — the list's viewport bookkeeping, reading, marking,
+ * scope, display preferences, sources, and the repository — so a call says what
+ * it is about, and a new method has an obvious home instead of joining a list.
+ */
 function apiOf(rec: ControllerRecord): Controller {
-  return {
-    get: function () { return get(rec) },
-    subscribe: function (listener) { return subscribe(rec, listener) },
-    reader: rec.store,
+  const list: Controller['list'] = {
     getList: function () { return getList(rec) },
-    reconnect: function () { rec.transport.reconnect() },
+    countInView: function () { return countInView(rec) },
+    heldCount: function () { return heldCount(rec) },
+    setHold: function (surface, value) { setHold(rec, surface, value) },
+    releaseSticky: function (ids) { releaseSticky(rec, ids) },
+    trimSticky: function (ids) { return trimSticky(rec, ids) },
+    releaseHeld: function () { return releaseHeld(rec) },
+  }
+  const reading: Controller['reading'] = {
     mark: function (ids, value, shown) { return mark(rec, ids, value, shown) },
     select: function (id) { select(rec, id) },
     closeArticle: function () { return closeArticle(rec) },
-    selectFeed: function (id) { selectFeed(rec, id) },
-    setFilter: function (filter) { setFilter(rec, filter) },
-    setQuery: function (query) { setQuery(rec, query) },
     move: function (offset) { move(rec, offset) },
     toggleRead: function () { toggleRead(rec) },
     toggleStar: function (id) { toggleStar(rec, id) },
     openCurrent: function () { openCurrent(rec) },
     escape: function () { escape(rec) },
+  }
+  const marks: Controller['marks'] = {
     markAll: function () { markAll(rec) },
-    markCounts: function () { return markCounts(rec) },
     markEverything: function () { markEverything(rec) },
-    undoMark: function () { undoMark(rec) },
-    dismissToast: function () { dismissToast(rec) },
     markGroup: function (key) { markGroup(rec, key) },
     markFeed: function (feedId) { markFeed(rec, feedId) },
     markFolder: function (folder) { markFolder(rec, folder) },
+    undoMark: function () { undoMark(rec) },
+  }
+  const scope: Controller['scope'] = {
+    selectFeed: function (id) { selectFeed(rec, id) },
+    setFilter: function (filter) { setFilter(rec, filter) },
+    setQuery: function (query) { setQuery(rec, query) },
+  }
+  const prefs: Controller['prefs'] = {
     setGroupBy: function (value) { setGroupBy(rec, value) },
     setHideEmpty: function (value) { setHideEmpty(rec, value) },
     setMarkOnScroll: function (value) { setMarkOnScroll(rec, value) },
     setShowDigest: function (value) { setShowDigest(rec, value) },
     setInterestOrder: function (value) { setInterestOrder(rec, value) },
-    digest: function (item) { return digestOf(rec, item) },
-    releaseSticky: function (ids) { releaseSticky(rec, ids) },
-    trimSticky: function (ids) { return trimSticky(rec, ids) },
-    releaseHeld: function () { return releaseHeld(rec) },
-    setHold: function (value) { setHold(rec, value) },
-    heldCount: function () { return heldCount(rec) },
-    countInView: function () { return countInView(rec) },
     setFolderOpen: function (name, open) { setFolderOpen(rec, name, open) },
     setRailWidth: function (width) { setRailWidth(rec, width) },
     setRailHidden: function (hidden) { setRailHidden(rec, hidden) },
+  }
+  const feeds: Controller['feeds'] = {
     addFeed: function (url, folder) { return rec.transport.addFeed(url, folder) },
     importOpml: function (opml, replace) { return rec.transport.importOpml(opml, replace) },
     exportOpml: function () { return rec.transport.exportOpml() },
     removeFeed: function (id) { return rec.transport.removeFeed(id) },
     setFeedFolder: function (id, folder) { return rec.transport.setFeedFolder(id, folder) },
+    feedTitle: function (id) { return feedTitleOf(rec, id) },
+    feedFolder: function (id) { return feedFolderOf(rec, id) },
+  }
+  const git: Controller['git'] = {
     runAction: function (name) { return rec.transport.runAction(name) },
+    reconnect: function () { rec.transport.reconnect() },
+    digest: function (item) { return digestOf(rec, item) },
+  }
+  return {
+    get: function () { return get(rec) },
+    reader: rec.store,
+    dismissToast: function () { dismissToast(rec) },
     mount: function () { mount(rec) },
     unmount: function () { unmount(rec) },
     dispose: function () { dispose(rec) },
-    feedTitle: function (id) { return feedTitleOf(rec, id) },
-    feedFolder: function (id) { return feedFolderOf(rec, id) },
-    groupKey: function (item) { return groupKeyOf(rec, item) },
+    list: list,
+    reading: reading,
+    marks: marks,
+    scope: scope,
+    prefs: prefs,
+    feeds: feeds,
+    git: git,
   }
 }
 
@@ -256,18 +282,8 @@ function apiOf(rec: ControllerRecord): Controller {
    * Host's index build is the expensive part, and nobody is waiting for it.
    */
 /** Rows whose body is being read, so an article opening twice reads it once. */
-/**
-   * Whether a surface is showing a list it wants held still. The transport asks
-   * before it lets a refresh put rows where the rec.reader is looking; it is not
-   * published, because a scroll must not republish the snapshot.
-   */
-
 function get(rec: ControllerRecord): ClientState {
   return rec.reader.getSnapshot()
-}
-
-function subscribe(rec: ControllerRecord, listener: () => void): () => void {
-  return rec.reader.subscribe(listener)
 }
 
 /**
@@ -320,21 +336,30 @@ function dismissToast(rec: ControllerRecord): void {
   if (rec.ui.toast) setUi(rec, { toast: null })
 }
 
+/**
+ * The rows the list keeps whatever its filter says, and why.
+ * @param rec - the controller's record.
+ * @returns one reason per row: the pointer's keep, and the article's.
+ */
+function keptOf(rec: ControllerRecord): ReadonlyMap<string, KeptReason> {
+  const kept = new Map<string, KeptReason>()
+  for (const id of rec.transport.sticky) kept.set(id, 'pointer')
+  if (rec.ui.current) kept.set(rec.ui.current, 'open')
+  return kept
+}
+
 /** The list's inputs, gathered from the snapshot the rec.reader publishes. */
 function view(rec: ControllerRecord): ReaderView {
   return {
     items: rec.data.items,
     read: rec.data.read,
     starred: rec.data.starred,
-    feeds: rec.data.feedMap,
     filter: rec.ui.filter,
     query: rec.ui.query,
     searchIds: rec.ui.searchIds,
     feedId: rec.ui.feedId,
-    stickyRead: rec.transport.sticky,
+    kept: keptOf(rec),
     heldArrivals: rec.transport.held,
-    current: rec.ui.current,
-    uncategorized: rec.t('feed.uncategorized'),
   }
 }
 
@@ -344,7 +369,14 @@ function getList(rec: ControllerRecord): Item[] {
   // state version is not part of the key, because it also moves for git and
   // schedule polling, and rebuilding the rows for those would hand the list
   // a fresh array on every quiet refresh.
-  const key = [rec.ui.filter, rec.ui.query, rec.ui.feedId || '', rec.ui.listEpoch, rec.ui.current || ''].join('\u0000')
+  const key = [
+    rec.ui.filter, rec.ui.query, rec.ui.feedId || '', rec.ui.listEpoch, rec.ui.current || '',
+    // The keeps and the held arrivals decide which rows are listed, and neither
+    // is published: the transport's stamp is what makes a change to them move
+    // the key. Without it, a release or an arrival landed in the list only
+    // because some other writer happened to bump the epoch.
+    rec.transport.rowStamp(),
+  ].join('\u0000')
   if (rec.listCache.key !== key) {
     rec.listCache = { key: key, items: listOf(view(rec)) }
   }
@@ -454,8 +486,21 @@ function releaseHeld(rec: ControllerRecord): boolean {
    * still, which is any list with rows on it.
    * @param value - whether a list with rows is on screen.
    */
-function setHold(rec: ControllerRecord, value: boolean): void {
-  rec.hold = value
+/**
+ * Say whether one surface is showing a list with rows on it.
+ *
+ * The page and the Sidebar tab mount the same list on one controller, so a
+ * single flag was last-writer-wins: a Sidebar list that was empty — or filtered
+ * to nothing — cleared the hold the page was relying on, and a refresh landed
+ * rows under the page's reader. A surface that goes away takes its entry with
+ * it, which is also what keeps the flag from outliving the list that set it.
+ * @param rec - the controller's record.
+ * @param surface - the mounting surface's id.
+ * @param value - whether that surface is showing rows.
+ */
+function setHold(rec: ControllerRecord, surface: string, value: boolean): void {
+  if (value) rec.hold.add(surface)
+  else rec.hold.delete(surface)
 }
 
 /** How many rows a refresh is holding back until the rec.reader asks for them. */
@@ -476,6 +521,7 @@ function countInView(rec: ControllerRecord): number {
     query: rec.ui.query,
     searchIds: rec.ui.searchIds,
     feedId: rec.ui.feedId,
+    kept: keptOf(rec),
   })
 }
 
@@ -730,9 +776,6 @@ function undoMark(rec: ControllerRecord): void {
    * these numbers before it acts, so a five-figure action never hides behind a
    * button that looks like the small one next to it.
    */
-function markCounts(rec: ControllerRecord): MarkCounts {
-  return markCountsOf(view(rec), getList(rec))
-}
 
 /** Mark every unread item in the rec.reader, whatever the scope on screen is. */
 function markEverything(rec: ControllerRecord): void {

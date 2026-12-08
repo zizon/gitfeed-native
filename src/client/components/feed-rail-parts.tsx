@@ -69,7 +69,7 @@ export function RailHead({ compact, t, controller }: {
             icon={<IconPanelLeftOutlineRegular size={16} />}
             label={t('action.collapseSources')}
             size={20}
-            onClick={function () { controller.setRailHidden(true) }}
+            onClick={function () { controller.prefs.setRailHidden(true) }}
           />
         )}
     </div>
@@ -90,7 +90,7 @@ export function AddFeedForm({ controller, t, listId, busy, onDone }: {
     event.preventDefault()
     const value = url.trim()
     if (!value) return
-    const ok = await controller.addFeed(value, folder)
+    const ok = await controller.feeds.addFeed(value, folder)
     if (!ok) return
     setUrl('')
     setFolder('')
@@ -214,7 +214,7 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
         allowNew
         onMove={function (name) {
           onCreating(null)
-          void controller.setFeedFolder(feed.id, name)
+          void controller.feeds.setFeedFolder(feed.id, name)
         }}
         onNew={function () { onNewFolder(feed.id) }}
         trigger={function (picker) {
@@ -236,7 +236,7 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
           label={`${t('action.markSource')}: ${feed.title}`}
           size={24}
           className="gf-rail-check"
-          onClick={function () { controller.markFeed(feed.id) }}
+          onClick={function () { controller.marks.markFeed(feed.id) }}
         />
       ) : null}
       <IconButton
@@ -364,7 +364,7 @@ export function FolderBlock({
       expandOnRowClick
       rowClassName="gf-folder-row"
       titleClassName="gf-folder-title"
-      onToggle={function () { controller.setFolderOpen(name, !open) }}
+      onToggle={function () { controller.prefs.setFolderOpen(name, !open) }}
       headerAccessory={unread
         ? (
           <>
@@ -373,7 +373,7 @@ export function FolderBlock({
               label={`${t('action.markFolder')}: ${name}`}
               size={24}
               className="gf-rail-check"
-              onClick={function () { controller.markFolder(name) }}
+              onClick={function () { controller.marks.markFolder(name) }}
             />
             <span className="count">{String(unread)}</span>
           </>

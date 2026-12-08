@@ -55,7 +55,12 @@ if (esbuild === undefined) {
       row('b2', 'feed-b', 'Fourth post', 'closing note'),
     ]
     const none = new Set()
+    // The kept map is what the controller builds: the pointer's keep, and the
+    // article's. The helper takes the two raw facts so a case can say either one.
     function view(patch) {
+      const kept = new Map()
+      for (const id of patch?.stickyRead || []) kept.set(id, 'pointer')
+      if (patch?.current) kept.set(patch.current, 'open')
       return Object.assign({
         items: items,
         read: none,
@@ -65,11 +70,10 @@ if (esbuild === undefined) {
         query: '',
         searchIds: null,
         feedId: null,
-        stickyRead: none,
+        kept: kept,
         heldArrivals: none,
-        current: null,
         uncategorized: 'Uncategorized',
-      }, patch)
+      }, patch, { kept: kept })
     }
     const ids = (rows) => rows.map((item) => item.id).join(',')
 
@@ -90,9 +94,12 @@ if (esbuild === undefined) {
       ids(listOf(view({ read: new Set(['a1']), current: 'a1' }))) === 'a1,a2,b1,b2',
       'the open article keeps its row when a refresh marks it under the reader',
     )
+    // The row the article hangs off is kept whatever the filter says — the
+    // unstarring case is the one the old exemption missed entirely, so the block
+    // vanished in place.
     ok(
-      ids(listOf(view({ read: new Set(['a1']), current: 'a1', filter: 'starred', starred: new Set(['b2']) }))) === 'b2',
-      'and only its own list keeps it',
+      ids(listOf(view({ read: new Set(['a1']), current: 'a1', filter: 'starred', starred: new Set(['b2']) }))) === 'a1,b2',
+      'a kept row is listed under the Starred filter too',
     )
     ok(
       ids(listOf(view({ filter: 'starred', starred: new Set(['b2']) }))) === 'b2',

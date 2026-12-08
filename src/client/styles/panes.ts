@@ -6,7 +6,7 @@ export const PANES = `
    track — the app's own sidebar does this with the frame's grid track and its
    slow/ease-in-out pair. The content inside is laid out at its expanded width
    and clipped, so the edge moves and nothing reflows behind it. */
-.gf-sourcepane {
+.gf-railpane {
   position: relative;
   flex: 0 0 calc(var(--gf-rail, 220px) + 5px);
   display: flex;
@@ -15,12 +15,12 @@ export const PANES = `
   background: var(--dsw-specific-sidebar-fill);
   transition: flex-basis var(--ds-transition-duration-slow, 300ms) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
 }
-.gf-sourcepane.folded { flex: 0 0 32px; }
+.gf-railpane.folded { flex: 0 0 32px; }
 /* Dragging the divider writes the width at pointer cadence; easing it would
    detach the edge from the pointer (the app's own frames drop easing while a
    column is dragged). */
-.gf-page[data-dragging] .gf-sourcepane { transition: none; }
-.gf-sourceclip {
+.gf-page[data-dragging] .gf-railpane { transition: none; }
+.gf-railclip {
   flex: none;
   display: flex;
   width: var(--gf-rail, 220px);
@@ -28,28 +28,28 @@ export const PANES = `
   min-width: 0;
   /* Backwards fill only: a finished entrance must not keep asserting its final
      opacity, or the fold's fade-out would be overridden by it. */
-  animation: gf-source-in 200ms var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)) backwards;
+  animation: gf-rail-in 200ms var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)) backwards;
 }
-@keyframes gf-source-in {
+@keyframes gf-rail-in {
   from { opacity: 0; }
 }
 /* The first half of the fold: the content fades where it stands. When the fade
    is done it leaves the DOM and the spine arrives. */
-.gf-sourcepane.fading .gf-sourceclip,
-.gf-sourcepane.fading .gf-splitter {
+.gf-railpane.fading .gf-railclip,
+.gf-railpane.fading .gf-splitter {
   opacity: 0;
   transition: opacity 150ms var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
 }
 /* The divider's handle rides the pane's edge, so it stays on the border while
    the pane moves. */
-.gf-sourcepane .gf-splitter {
+.gf-railpane .gf-splitter {
   position: absolute;
   top: 0;
   bottom: 0;
   right: 0;
   width: 5px;
 }
-.gf-sourcepane.folded .gf-splitter { pointer-events: none; }
+.gf-railpane.folded .gf-splitter { pointer-events: none; }
 .gf-feedrail {
   flex: 0 0 var(--gf-rail, 220px);
   display: flex;

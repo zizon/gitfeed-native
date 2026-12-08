@@ -7,7 +7,7 @@
 import type { Item } from '../shared/types.js'
 import { PREFIX } from './constants.js'
 import { messageOf } from '../shared/errors.js'
-import { armFresh, dataOf, request, uiOf } from './transport-core.js'
+import { armFresh, dataOf, request, StampedSet, uiOf } from './transport-core.js'
 import type { ApiResponse, Transport, TransportPorts, TransportRecord } from './transport-core.js'
 import { closeStream, openStream, reconnect } from './transport-stream.js'
 
@@ -24,8 +24,8 @@ export function createTransport(ports: TransportPorts): Transport {
     t: ports.t,
     pendingRead: new Set<string>(),
     pendingUnread: new Set<string>(),
-    stickyRead: new Set<string>(),
-    heldArrivals: new Set<string>(),
+    stickyRead: new StampedSet(),
+    heldArrivals: new StampedSet(),
     firstFrame: true,
     flushTimer: null,
     freshTimer: null,
@@ -64,6 +64,9 @@ export function createTransport(ports: TransportPorts): Transport {
     },
     get sticky() { return record.stickyRead },
     get held() { return record.heldArrivals },
+    // Both sets decide which rows the list shows, so the list's cache key moves
+    // with every change to either of them.
+    rowStamp: function () { return record.stickyRead.stamp + record.heldArrivals.stamp },
   }
 }
 

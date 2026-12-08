@@ -93,7 +93,7 @@ function SectionHeader({ entry, groupBy, state, controller, t, pendingUnsub, onP
         {confirming
           ? <ConfirmActions t={t} busy={state.busy.remove} onCancel={function () { onPending(null) }} onRemove={function () {
             onPending(null)
-            void controller.removeFeed(feedId)
+            void controller.feeds.removeFeed(feedId)
           }} />
           : (
             <HeaderActions
@@ -166,7 +166,7 @@ function HeaderActions({ feedId, feed, state, controller, t, groupKey, groupUnre
             align="end"
             onMove={function (name) {
               onPending(null)
-              void controller.setFeedFolder(feedId, name)
+              void controller.feeds.setFeedFolder(feedId, name)
             }}
             trigger={function (picker) {
               return (
@@ -203,7 +203,7 @@ function HeaderActions({ feedId, feed, state, controller, t, groupKey, groupUnre
         className="gf-group-read"
         disabled={!groupUnread}
         title={t('action.markGroup')}
-        onClick={function () { controller.markGroup(groupKey) }}
+        onClick={function () { controller.marks.markGroup(groupKey) }}
       >
         {groupUnread ? t('action.markGroupCount', { n: groupUnread }) : t('action.markGroup')}
       </Button>
@@ -234,7 +234,7 @@ function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone
         className="gf-row-main"
         tabIndex={-1}
         aria-current={state.current === item.id ? 'true' : undefined}
-        onClick={function () { controller.select(item.id) }}
+        onClick={function () { controller.reading.select(item.id) }}
       >
         <span className="gf-row-title">
           {unread ? <span className="gf-dot" aria-hidden="true" /> : null}
@@ -243,7 +243,7 @@ function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone
         <span className="gf-row-meta">
           {/* Every row under a source section would repeat the name the sticky
               header already carries; only an ungrouped list needs it per row. */}
-          {groupBy === 'feed' ? null : <span className="feed-name">{controller.feedTitle(item.feed)}</span>}
+          {groupBy === 'feed' ? null : <span className="feed-name">{controller.feeds.feedTitle(item.feed)}</span>}
           <span className="when">{fmtTime(item.date, t)}</span>
         </span>
         {/* The digest line is part of the row's shape: an entry with no summary
@@ -264,7 +264,7 @@ function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone
           // would put hundreds of them between the reader and the controls
           // that are actually tabbed to.
           tabIndex={-1}
-          onClick={function () { controller.toggleStar(item.id) }}
+          onClick={function () { controller.reading.toggleStar(item.id) }}
         />
       </span>
     </div>
@@ -471,7 +471,7 @@ export function listRowsOf(input: {
         controller={input.controller}
         t={input.t}
         showDigest={input.showDigest}
-        digest={input.showDigest ? input.controller.digest(item) : ''}
+        digest={input.showDigest ? input.controller.git.digest(item) : ''}
         gone={gone}
       />
     )
@@ -495,8 +495,8 @@ export function MarkArea({ t, counts, scope, controller }: {
 
   function run() {
     if (!scope.n) return
-    if (scope.kind === 'all') controller.markEverything()
-    else controller.markAll()
+    if (scope.kind === 'all') controller.marks.markEverything()
+    else controller.marks.markAll()
   }
 
   // The button marks the view; the menu holds the one scope the view does not
@@ -507,7 +507,7 @@ export function MarkArea({ t, counts, scope, controller }: {
     scope.n,
     armed,
     function () { setArmed(true) },
-    function () { close(); controller.markEverything() },
+    function () { close(); controller.marks.markEverything() },
   )
 
   return (

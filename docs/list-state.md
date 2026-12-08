@@ -20,10 +20,12 @@ almost every bug in this area came from two of them disagreeing for one frame.
 | **listed** | listed / held | `listOf()`: scope, retained rows, held arrivals |
 | **mounted** | in band / outside band | `windowOf()`: `[start, end)` |
 | **window** | under the viewport / outside | `windowOf()`: `[top, top + height)` |
-| **mark** | unread / read / read-retained | `read`, `stickyRead` |
+| **mark** | unread / read | `read` |
+| **kept** | kept (and why: pointer / open) / not kept | `kept`, one map the controller builds |
 | **arrival** | fresh / settled | `fresh` (fades in on first paint) |
 | **departure** | gone / leaving | `exhaustedGroups()` fade, or none |
 | **selection** | open / closed | `current` |
+
 
 Which of the reader's numbered states these make:
 
@@ -75,11 +77,20 @@ argue with, not an implementation detail.
 3. **A refresh never inserts rows under the reader.** While a surface shows a
    list, arrivals are held and counted, not listed — at the top as much as in
    the middle. They land when the reader asks for them, leaves the top and
-   comes back, changes the scope, or runs a refresh/pull/sync.
-4. **A row leaves the list once, and only when it is out of the way.** Read
-   rows are retained while they are under the pointer; they go when their
-   section fades, when the band leaves them behind in a batch, or when the
-   scope changes. A refresh does not re-add them and a jump does not reveal
+   comes back, changes the scope, or runs a refresh/pull/sync. *A surface* is
+   each mounted list, not the reader: the page and the Sidebar tab say for
+   themselves whether they are showing rows, and a surface that unmounts takes
+   its say with it, so an empty tab can never clear the page's hold.
+4. **A row leaves the list once, and only when it is out of the way.** A row
+   the reader is looking at is *kept*, and the keep is one map with a reason:
+   `pointer` (it was read on the way here and the list must not move) or `open`
+   (the article is drawn under it). A kept row is listed whatever the filter
+   says — the Starred view used to drop the open row the moment it was
+   unstarred, because the exemption had been written into the Unread branch
+   only. Read rows are released when their section fades, when the band leaves
+   them behind in a batch, or when the scope changes; the row an article hangs
+   off is no longer special-cased in the release, because its own reason is what
+   keeps it listed. A refresh does not re-add them and a jump does not reveal
    them again.
 5. **A list with no rows protects nothing.** The held set is only for a list
    with content on screen; an empty view (or a surface that has not painted
@@ -100,6 +111,30 @@ argue with, not an implementation detail.
    those as the reader's position writes 0 into the offset it remembered and
    runs passes for a surface nobody is looking at, so the pass writes nothing and
    keeps what it remembers until the pane is shown again.
+
+When the rows are rebuilt is one answer too: the list is derived again when its
+key moves — the scope, the epoch (a new model, the read and starred sets, a search
+answer), the open article, and the transport's row stamp, which counts every
+change to the keeps and the held arrivals. `tests/architecture.test.mjs` reads the
+fields off the view the list is derived from and requires each of them to be
+accounted for by one of those, so a new field cannot be silently cached out.
+
+## The pass
+
+One viewport pass is one call to `passOf` in `window.ts`: a pure function of the
+entries, the window, and the reader, returning the writes it asks for and the
+clock and latch it leaves behind. It is the list's whole side-effect surface, so
+the decisions are checked against a snapshot (in `tests/window.test.mjs`) instead
+of against a mounted component, and the order of the decisions is the order they
+are written in the function — the reader's order: land what a refresh held back,
+close a piece they scrolled away from, let the band's rows go, and only then
+count the rows the scroll read.
+
+The component applies the writes in that order and stops at the first that acts,
+because every write but a mark rebuilds the list: the writes after it were
+decided against entries that are about to be replaced, and the rebuild schedules
+the pass that finishes the work. A write that declines (nothing held, no row
+kept, no article open) leaves the rest of the plan to the same pass.
 
 ## The three symptoms, and what caused them
 
@@ -167,5 +202,9 @@ what it gets wrong, and the order to cut it along — is in
   nothing to give back. On top of that: a scope change leaves the piece open, a
   selection carried to the first row does not land held rows, and a pane with no
   box is given no offset and comes back to the one it was left at.
-- `tests/window.test.mjs` — the older rules (band, anchor, sticky header,
-  read-on-scroll dwell, settled rows) still pass unchanged.
+- `tests/window.test.mjs` — `passOf` against a snapshot: the latch and its
+  cause, the piece scrolled out of the window (and the rebuild that must not
+  close it), the batch release and the row the open article hangs off, the dwell
+  clock and its pruning, and one plan holding every decision in the reader's
+  order. The older rules (band, anchor, sticky header, read-on-scroll dwell,
+  settled rows) still pass unchanged.

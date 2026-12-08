@@ -178,7 +178,7 @@ export function SubscriptionsDialog({ state, controller, t, onClose }: Subscript
 
   async function submit() {
     if (!picked || busy) return
-    const ok = await controller.importOpml(picked.text, replace)
+    const ok = await controller.feeds.importOpml(picked.text, replace)
     if (ok) onClose()
   }
 
@@ -229,7 +229,7 @@ export function SubscriptionsDialog({ state, controller, t, onClose }: Subscript
             size="sm"
             icon={<IconDownloadOutlineRegular size={14} />}
             disabled={busy || count === 0}
-            onClick={function () { void controller.exportOpml() }}
+            onClick={function () { void controller.feeds.exportOpml() }}
           >
             {busyExport ? t('subs.exporting') : t('subs.download')}
           </Button>
