@@ -120,6 +120,17 @@ if (esbuild === undefined || dom === null) {
     // it from. The one element that reports a height is the article's slot, at a
     // height a feed body actually takes.
     const ARTICLE_H = 800
+    // The scroller's box: jsdom reports every element as zero high, and the
+    // machine is supposed to read "no box" as "no viewport", so the height is a
+    // value the suite sets — six hundred while a pane is showing, zero while it
+    // is hidden, which is what a `hidden` ancestor does to it.
+    let VIEW_H = 600
+    Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get: function () {
+        return this.classList && this.classList.contains('gf-scroll') ? VIEW_H : 0
+      },
+    })
     window.HTMLElement.prototype.getBoundingClientRect = function () {
       const h = this.classList && this.classList.contains('gf-article-slot') ? ARTICLE_H : 0
       return {
@@ -408,6 +419,37 @@ if (esbuild === undefined || dom === null) {
     ok(reading.db.closes === 2, 'and scrolling back above the piece closes it too', reading.db.closes)
     ok(container.querySelector('.gf-article-slot') === null, 'so it is gone from the flow')
     ok(scroller().scrollTop === 0, 'with nothing above the block to give back to the offset', scroller().scrollTop)
+    // A scope change is not a scroll either. The new list starts at its own top,
+    // which can leave the piece below the window: it goes on being open, because
+    // the reader did not move away from it.
+    reading.db.current = 'r15'
+    reading.db.read.add('r15')
+    reading.db.sticky.add('r15')
+    await render(reading)
+    await act(async function () { await sleep(30) })
+    ok(scroller().scrollTop === 15 * ROW, 'another piece opens on its row', scroller().scrollTop)
+    const closesBefore = reading.db.closes
+    // The same reader under the All filter: one controller, one list, a new
+    // scope. Held from here on, so `settle` renders the same view.
+    const all = {
+      state: function () { return Object.assign({}, reading.state(), { filter: 'all' }) },
+      controller: reading.controller,
+    }
+    await render(all)
+    await act(async function () { await sleep(30) })
+    ok(scroller().scrollTop === 0, 'a scope change starts the new list at its own top')
+    ok(
+      reading.db.closes === closesBefore,
+      'and it does not close the piece: nothing was scrolled',
+      [closesBefore, reading.db.closes],
+    )
+    ok(reading.db.current === 'r15', 'so the piece stays the open one')
+    // The new list starts at its top, so the block is out of the mounted band —
+    // not drawn, not closed. Scrolling to it finds the same piece still open.
+    scrollTo(15 * ROW)
+    await settle(all)
+    ok(container.querySelector('.gf-article-slot') !== null, 'and scrolling down to it still finds the piece there')
+    ok(reading.db.closes === closesBefore, 'without the reader having to open it again', reading.db.closes)
     await act(async function () { root.unmount() })
     container.replaceChildren()
 
@@ -435,6 +477,66 @@ if (esbuild === undefined || dom === null) {
     // The list that empties is the case that matters: the flag that says a
     // surface has a position must be cleared when the viewport goes away, or an
     // arrival would wait behind a state that is no longer showing rows.
+    // --- a reveal to the first row is not the reader coming back to the top ---
+    // Held arrivals land when the reader leaves the top and returns. A jump the
+    // machine makes itself — a selection carried to the top of the band — is
+    // neither, and landing them there inserts rows above the row the reader
+    // just asked for, which is the movement the hold exists to prevent.
+    const revealing = fixture(40)
+    await mount(revealing)
+    scrollTo(700)
+    await settle(revealing)
+    revealing.db.items.unshift({
+      id: 'x0', feed: 'f1', title: 'x0', link: 'https://example.com/x0',
+      date: '2026-11-13T14:00:00.000Z', author: '', summary: '<p>x0</p>',
+    })
+    revealing.db.held.add('x0')
+    await render(revealing)
+    ok(revealing.db.held.has('x0') && !titles().includes('x0'), 'the arrival is held while the reader is away')
+    revealing.db.current = 'r0'
+    await render(revealing)
+    await act(async function () { await sleep(30) })
+    ok(scroller().scrollTop === 0, 'selecting the first row carries it to the top of the band')
+    ok(
+      revealing.db.held.has('x0'),
+      'and the rows nobody returned to the top for are still held',
+      [...revealing.db.held],
+    )
+    // Coming back to the top by scrolling is the reader's own act, and it lands
+    // them.
+    scrollTo(700)
+    await settle(revealing)
+    scrollTo(0)
+    await settle(revealing)
+    ok(!revealing.db.held.has('x0'), 'scrolling back to the top lands the held row')
+    ok(titles()[0] === 'x0', 'where the reader can see it', titles().slice(0, 3))
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
+    // --- a hidden pane has no window, and keeps the offset it was left at ---
+    // The host keeps a docked tab mounted while it hides it, and a hidden
+    // scroller reports no box and no offset. Writing an offset into it would
+    // lose the place the reader left, and deciding against a made-up height
+    // would run a pass for a surface nobody is looking at.
+    const hiddenPane = fixture(40)
+    await mount(hiddenPane)
+    scrollTo(660)
+    await settle(hiddenPane)
+    ok(scroller().scrollTop === 660, 'the list is scrolled before the pane is hidden', scroller().scrollTop)
+    VIEW_H = 0
+    scroller().scrollTop = 0
+    await render(hiddenPane)
+    ok(scroller().scrollTop === 0, 'a pane with no box is not given an offset it cannot hold', scroller().scrollTop)
+    VIEW_H = 600
+    await render(hiddenPane)
+    ok(
+      scroller().scrollTop === 660,
+      'and showing it again puts the band back where the reader left it',
+      scroller().scrollTop,
+    )
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
     const empty = fixture(3)
     await mount(empty)
     ok(empty.db.hold === true, 'a list with rows asks to be held still', empty.db.hold)

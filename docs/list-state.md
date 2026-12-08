@@ -57,7 +57,8 @@ Which of the reader's numbered states these make:
 | release (the "N new" control, back to the top, refresh) | held rows land, fading in |
 | resize | new band at the browser's clamped offset |
 | article open / close | selection moves, or clears; the list is untouched |
-| the open article leaves the window | the list closes it: the block leaves the flow, the edge is paid for out of the offset, and the row goes back to its scope |
+| the open article is scrolled out of the window | the list closes it: the block leaves the flow, the edge is paid for out of the offset, and the row goes back to its scope |
+| the pane is hidden (no box) | no pass: the remembered offset, the band and the dwell clock all stay as they were |
 
 ## Invariants
 
@@ -88,9 +89,17 @@ argue with, not an implementation detail.
 7. **An open article is open only while some of it is on screen.** The block is
    what keeps its row listed whatever the filter says, so a block the reader
    has scrolled wholly past either edge is closed by the list itself — the same
-   close the control and `Esc` make. Left open, it is a read row held above the
-   band that no update rolls out, and every later rebuild is placed with a
-   block nobody is reading still in the flow.
+   close the control and `Esc` make. *Scrolled* is the word: a rebuild moves the
+   offset too, and one that leaves the block off the window (a new scope starts
+   the list at its top, a selection carried to the first row) is not the reader
+   leaving the piece, so it does not close it. Left open, the block is a read row
+   held above the band that no update rolls out, and every later rebuild is
+   placed with a piece nobody is reading still in the flow.
+8. **A pane with no box is not a viewport.** The host keeps a docked tab mounted
+   while it hides it; a hidden scroller reports no height and no offset. Reading
+   those as the reader's position writes 0 into the offset it remembered and
+   runs passes for a surface nobody is looking at, so the pass writes nothing and
+   keeps what it remembers until the pane is shown again.
 
 ## The three symptoms, and what caused them
 
@@ -151,6 +160,8 @@ without the reader's act fixes this symptom too.
   view that empties stops holding, and — with an open article measured into the
   flow — scrolling the whole block past the top edge closes it and gives its
   height back to the offset, while scrolling back above the block closes it with
-  nothing to give back.
+  nothing to give back. On top of that: a scope change leaves the piece open, a
+  selection carried to the first row does not land held rows, and a pane with no
+  box is given no offset and comes back to the one it was left at.
 - `tests/window.test.mjs` — the older rules (band, anchor, sticky header,
   read-on-scroll dwell, settled rows) still pass unchanged.

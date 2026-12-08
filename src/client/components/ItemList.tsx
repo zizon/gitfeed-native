@@ -161,6 +161,16 @@ function holdKeyOf(
 }
 
 /**
+ * Why a pass is running. The reader's scroll is the only cause that can mean
+ * "they left this place and came back"; a rebuild is the list answering a
+ * render, and it moves the offset itself — a reveal to the first row, an anchor
+ * correction clamped to zero — so reading it as a scroll would land held rows on
+ * top of the row the reader just asked for and close a block they never scrolled
+ * away from.
+ */
+type PassCause = 'scroll' | 'rebuild'
+
+/**
  * The list's side effects for one viewport pass: whether the open article is
  * still on screen, the rows the scroll read, the rows it can let go, and
  * whether a held arrival may land. The band is not one of them — it comes from
@@ -172,11 +182,11 @@ function holdKeyOf(
  * are about to be replaced. A pass that writes nothing reaches the read timing
  * below.
  */
-function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number): void {
+function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number, cause: PassCause): void {
   // Held arrivals land when the reader leaves the top and comes back. Sitting
   // at the top is not leaving it: the rows would push the one being read down.
   if (at <= AT_TOP) {
-    if (refs.leftTop.current) {
+    if (cause === 'scroll' && refs.leftTop.current) {
       refs.leftTop.current = false
       if (view.controller.releaseHeld()) return
     }
@@ -192,7 +202,8 @@ function settleNow(refs: ViewportRefs, view: ListView, at: number, h: number): v
   // it go, and takes the block out of the flow a later rebuild would measure
   // against. The close is paid for out of the drawn entries, so the rows on
   // screen do not move.
-  if (articleOutOfBand(view.entries, view.offsets, at, h) && view.controller.closeArticle()) return
+  if (cause === 'scroll'
+    && articleOutOfBand(view.entries, view.offsets, at, h) && view.controller.closeArticle()) return
   // Rows above the band that were read on the way here were kept only so the
   // list would not move; the anchor holds the position now. A flat list has no
   // section to fade them out, so the band is what lets them go.
@@ -271,7 +282,11 @@ function rebuildNow(
   view: ListView,
   top: number,
   viewportH: number,
-  io: { setTop: (value: number) => void; setViewportH: (value: number) => void; settle: (at: number, h: number) => void },
+  io: {
+    setTop: (value: number) => void
+    setViewportH: (value: number) => void
+    settle: (at: number, h: number, cause: PassCause) => void
+  },
 ): void {
   // A list with rows on it is a position to protect, at the top as much as in
   // the middle: a row inserted above the reader pushes the reader down.
@@ -279,11 +294,25 @@ function rebuildNow(
   const el = refs.viewportRef.current
   if (!el) {
     // No viewport is on screen (loading, empty, or failed): there is no position
-    // to hold, so the next list that appears starts at its own top.
+    // to hold, so the next list that appears starts at its own top. The offset
+    // goes with the viewport — the header is drawn from it, and the "N new"
+    // offer that reads it belongs to a list with rows.
     refs.drawn.current = null
+    refs.topRef.current = 0
+    refs.leftTop.current = false
+    refs.seen.current.clear()
+    if (top !== 0) io.setTop(0)
     return
   }
-  const h = el.clientHeight || view.height
+  if (!el.clientHeight) {
+    // A pane the host keeps mounted but hides has no box: no offset to answer
+    // for, no height to decide against, and the offset it reports (0) would
+    // both lose the place the reader left and run a pass for a surface nobody
+    // is looking at. What it remembers stays as it was, so showing the pane
+    // again puts the band back where the reader left it.
+    return
+  }
+  const h = el.clientHeight
   const previous = refs.drawn.current
   let target = refs.topRef.current
   if (!previous) {
@@ -342,7 +371,7 @@ function rebuildNow(
   if (settled !== top) io.setTop(settled)
   if (el.clientHeight !== viewportH) io.setViewportH(el.clientHeight)
   refs.drawn.current = { entries: view.entries, offsets: view.offsets, scope: view.scopeKey }
-  io.settle(settled, h)
+  io.settle(settled, h, 'rebuild')
 }
 
 /** One throttled scroll pass: re-render only when the band or the top edge moves. */
@@ -351,7 +380,7 @@ function scrollNow(
   view: ListView,
   top: number,
   setTop: (value: number) => void,
-  settle: (at: number, h: number) => void,
+  settle: (at: number, h: number, cause: PassCause) => void,
   el: HTMLDivElement,
 ): void {
   refs.topRef.current = el.scrollTop
@@ -359,10 +388,10 @@ function scrollNow(
   refs.raf.current = requestAnimationFrame(function () {
     refs.raf.current = 0
     const node = refs.viewportRef.current
-    if (!node) return
+    if (!node || !node.clientHeight) return
     const at = node.scrollTop
     refs.topRef.current = at
-    const h = node.clientHeight || view.height
+    const h = node.clientHeight
     const next = windowOf({
       entries: view.entries, offsets: view.offsets, groupFloor: view.groupFloor,
       top: at, height: h, groupBy: view.groupBy,
@@ -372,7 +401,7 @@ function scrollNow(
     // what says whether a held arrival may land or the pill shows.
     const crossed = (at <= AT_TOP) !== (top <= AT_TOP)
     if (crossed || next.start !== view.band.start || next.end !== view.band.end || next.headerIndex !== view.band.headerIndex) setTop(at)
-    settle(at, h)
+    settle(at, h, 'scroll')
   })
 }
 
@@ -659,7 +688,9 @@ function useListViewport(input: {
   }, [entries, offsets, groupFloor, groupBy, itemIndex, articleIndex, markOnScroll,
     read, filter, controller, current, listLen, scopeKey, height, band])
 
-  const settle = useCallback(function (at: number, h: number) { settleNow(refs, view, at, h) }, [refs, view])
+  const settle = useCallback(function (at: number, h: number, cause: PassCause) {
+    settleNow(refs, view, at, h, cause)
+  }, [refs, view])
   useLayoutEffect(function () {
     rebuildNow(refs, view, top, viewportH, { setTop: setTop, setViewportH: setViewportH, settle: settle })
   }, [refs, view, top, viewportH, settle])
