@@ -105,6 +105,11 @@ export function itemIndexes(entries: Entry[]): Map<string, number> {
   return map
 }
 
+/** Whether these entries carry the open article's block. */
+function hasArticle(entries: readonly Entry[]): boolean {
+  return entries.some(function (entry) { return entry.kind === 'article' })
+}
+
 /**
  * The section the open article is in keeps its rows, even once nothing in it is
  * unread: the reader is looking at that row, and fading it out under the click
@@ -321,7 +326,16 @@ export function rebuildNow(
     // left in the same render, which is what a block-only pay-back could not do.
     // A close is not a scroll either, so the rows it carried past the edge are
     // not timed.
-    const before = withoutArticle(previous.entries, previous.offsets, viewport.offset.current)
+    //
+    // Only a close is paid for this way. A rebuild that keeps the open piece is
+    // a rebuild of the list around it: anchoring on the piece-less list would
+    // put the row *after* the block under the edge, which is the foot of a long
+    // article — and that scroll, not a reader, is what then puts the piece out
+    // of band and closes it.
+    const closed = hasArticle(previous.entries) && !hasArticle(view.entries)
+    const before = closed
+      ? withoutArticle(previous.entries, previous.offsets, viewport.offset.current)
+      : { entries: previous.entries, offsets: previous.offsets, top: viewport.offset.current }
     if (before.entries !== previous.entries) refs.seen.current = new Map()
     target = scrollAfterRebuild({
       prev: before.entries,
@@ -527,23 +541,30 @@ export function useListChrome(state: ClientState, controller: Controller, t: Tra
 /** The room the open article's block is assumed to take until it is measured. */
 export const INLINE_H_ESTIMATE = 600
 
-export function useInlineArticle(state: ClientState): {
+export function useInlineArticle(state: ClientState, controller: Controller): {
   inline: InlineArticle | null
   onHeight: (id: string, height: number) => void
 } {
-  const [measured, setMeasured] = useState<{ id: string; height: number } | null>(null)
   const currentId = state.current
+  // Seeded from the controller, not from nothing: the measure is a fact about
+  // the piece, and a remount of this list is not a reason to forget it.
+  const [measured, setMeasured] = useState<{ id: string; height: number } | null>(function () {
+    const height = currentId ? controller.list.articleHeight(currentId) : undefined
+    return currentId && height !== undefined ? { id: currentId, height: height } : null
+  })
   const inline = useMemo(function () {
     if (!currentId) return null
-    const height = measured && measured.id === currentId ? measured.height : INLINE_H_ESTIMATE
-    return { itemId: currentId, height: height }
-  }, [currentId, measured])
+    const own = measured && measured.id === currentId ? measured.height : undefined
+    const height = own === undefined ? controller.list.articleHeight(currentId) : own
+    return { itemId: currentId, height: height === undefined ? INLINE_H_ESTIMATE : height, assumed: height === undefined }
+  }, [currentId, measured, controller])
   const onHeight = useCallback(function (id: string, height: number) {
+    controller.list.setArticleHeight(id, height)
     setMeasured(function (current) {
       if (current && current.id === id && current.height === height) return current
       return { id: id, height: height }
     })
-  }, [])
+  }, [controller])
   return { inline: inline, onHeight: onHeight }
 }
 

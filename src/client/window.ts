@@ -119,6 +119,10 @@ export function articleOutOfBand(
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]
     if (entry.kind !== 'article') continue
+    // The estimate a piece carries until its block has been measured is not a
+    // position: judging it by one closes an article the reader is inside, and
+    // the block leaving the flow takes their scroll with it.
+    if (entry.assumed) continue
     const start = offsets[i] || 0
     if (start + entry.h <= top) return 'above'
     if (start >= top + height) return 'below'

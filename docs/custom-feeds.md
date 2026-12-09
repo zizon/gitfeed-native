@@ -202,6 +202,24 @@ export default async function (input) {
 A `304` returns no items — a quiet run — and because `etag` is omitted, the
 stored validator survives for the next round.
 
+### When the listing is not the text
+
+Some sources give a list of headlines and one page per item. Ask for both, but
+budget the second: the script runs on every refresh, so the bodies are paid for
+again each time. `sources/dapenti-channel.mjs` in the data repository is the
+working shape — a JSON channel listing, then one article page per issue, each
+with its own `AbortSignal.timeout`, and the whole pass bounded by a deadline
+inside the fetch deadline. A page that misses leaves its item on the site's
+snippet, which the next run heals; that is what makes a thirty-request script
+safe to run on a schedule. The channel is named by the URL and the window is the
+listing's own, so the script needs no options at all.
+
+Two lessons from that page. A `charset=gb2312` site has to be decoded by hand —
+`new TextDecoder('gb18030').decode(await answer.arrayBuffer())` — because
+`answer.text()` decodes UTF-8 and returns mojibake. And a body cut on the first
+run stays cut: a re-served body heals the archive only when it is *longer*, so
+decide what a body keeps before the first run, not after watching it render.
+
 ## Authoring with an agent
 
 A script is code, and writing one by hand means guessing at a page's markup until

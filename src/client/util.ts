@@ -140,11 +140,19 @@ export function sanitize(html: string | null | undefined, base?: string | null):
     }
     img.setAttribute('src', src)
     img.setAttribute('loading', 'lazy')
+    img.setAttribute('referrerpolicy', 'no-referrer')
   }
   for (const media of root.querySelectorAll('video, audio, source')) {
     const src = safeUrl(media.getAttribute('src'), base)
     if (!src) media.remove()
     else media.setAttribute('src', src)
+  }
+  // A reader is nobody's referrer: this page is not the page an image belongs
+  // to, so no site can judge the request by it. Sending none is what the
+  // hotlink checks that would otherwise answer 302 read as a request of their
+  // own — and it is what every feed's pictures need to load at all.
+  for (const media of root.querySelectorAll('video, audio')) {
+    media.setAttribute('referrerpolicy', 'no-referrer')
   }
   return root.innerHTML
 }

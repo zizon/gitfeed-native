@@ -104,6 +104,8 @@ interface ControllerRecord {
   searchAbort: AbortController | null
   /** Rows whose body is being read, so an article opening twice reads it once. */
   bodyRequests: Set<string>
+  /** The height each open article's block last reported, by row. */
+  articleHeights: Map<string, number>
   /** Whether a surface is showing a list it wants held still. */
   /** Which mounted lists are showing rows: a surface that unmounts drops out. */
   hold: Set<string>
@@ -138,6 +140,7 @@ export function createController(t: Translate, prefs: PrefsStore): Controller {
     searchSeq: 0,
     searchAbort: null,
     bodyRequests: new Set<string>(),
+    articleHeights: new Map<string, number>(),
     hold: new Set<string>(),
     attentionSent: new Set<string>(),
     transport: null as unknown as Transport,
@@ -205,6 +208,11 @@ function apiOf(rec: ControllerRecord): Controller {
     releaseSticky: function (ids) { releaseSticky(rec, ids) },
     trimSticky: function (ids) { return trimSticky(rec, ids) },
     releaseHeld: function () { return releaseHeld(rec) },
+    // The article's own measurement, kept where a remount cannot drop it: the
+    // list is what places the rows after the piece, so a piece that has answered
+    // once answers for the rest of the session.
+    articleHeight: function (id) { return rec.articleHeights.get(id) },
+    setArticleHeight: function (id, height) { rec.articleHeights.set(id, height) },
   }
   const reading: Controller['reading'] = {
     mark: function (ids, value, shown) { return mark(rec, ids, value, shown) },

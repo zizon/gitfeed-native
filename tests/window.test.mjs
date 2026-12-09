@@ -156,6 +156,17 @@ if (esbuild === undefined) {
     ok(articleOutOfBand(lowArticle, lowOffsets, 100, 400) === 'below', 'the window, not the list, decides where the edges are')
     ok(articleOutOfBand(flat, flatOffsets, 900, 100) === null, 'with no article open there is nothing to close')
     ok(articleOutOfBand(underRow0, underOffsets, 60, 0) === null, 'an unmeasured viewport closes nothing')
+    // A piece whose block has not answered yet carries the first frame's
+    // estimate. Judging it by that says it is off screen while the reader is
+    // inside it, and closing it takes the block — and the scroll — with it.
+    const estimated = underRow0.map(function (entry) {
+      return entry.kind === 'article' ? Object.assign({}, entry, { assumed: true }) : entry
+    })
+    const estimatedOffsets = offsetIndex(estimated)
+    ok(articleOutOfBand(estimated, estimatedOffsets, 60, 100) === null,
+      'a piece still carrying the estimate is not judged off screen, however far the reader has scrolled')
+    ok(articleOutOfBand(estimated, estimatedOffsets, 5000, 100) === null,
+      'which holds deep inside a long one, where the placeholder is far above the window')
 
     // Closing a piece is the block leaving the flow; the anchor rule answers the
     // rest of what moved with it, which is why this is a preprocessing step and

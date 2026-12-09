@@ -193,6 +193,8 @@ if (esbuild === undefined || dom === null) {
         trimSticky() {},
         setHold() {},
         heldCount() { return 0 },
+        articleHeight() { return undefined },
+        setArticleHeight() {},
         releaseHeld() {},
         countInView() { return 0 },
         markGroup() {},
@@ -517,6 +519,9 @@ if (esbuild === undefined || dom === null) {
     await render()
     const image = container.querySelector('.gf-article-body img')
     ok(image !== null, 'the article body renders the feed image')
+    ok(image !== null && image.getAttribute('referrerpolicy') === 'no-referrer',
+      'asking for it with no referrer, so a hotlink check cannot answer it with a redirect',
+      image && image.getAttribute('referrerpolicy'))
     await act(async function () {
       image.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
     })

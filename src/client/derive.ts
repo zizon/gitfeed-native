@@ -264,6 +264,12 @@ export interface ArticleEntry {
   key: string
   itemId: string
   h: number
+  /**
+   * Whether `h` is the block's own measure. An unmeasured piece carries the
+   * estimate, which is a first frame's guess and not a position: nothing may be
+   * decided about where it sits until it has answered.
+   */
+  assumed?: boolean
 }
 
 export type Entry = RowEntry | GroupEntry | ArticleEntry
@@ -272,6 +278,8 @@ export type Entry = RowEntry | GroupEntry | ArticleEntry
 export interface InlineArticle {
   itemId: string
   height: number
+  /** Whether the height is measured, or still the estimate the first frame uses. */
+  assumed: boolean
 }
 
 /**
@@ -343,6 +351,7 @@ function withInline(entries: Entry[], inline: InlineArticle | undefined): Entry[
     key: `article:${inline.itemId}`,
     itemId: inline.itemId,
     h: inline.height,
+    assumed: inline.assumed,
   })
   return entries
 }

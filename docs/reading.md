@@ -164,6 +164,12 @@ An empty list has no spot to protect, so its arrivals land at once.
   recorded, before paint — so the text being read does not slide down the
   screen. If that entry is gone, the nearest entry that survived keeps the
   place the edge had.
+- **A rebuild under an open piece keeps the reader inside it.** The entry under
+  the edge is then the piece itself, and an anchor rule that measured the list
+  without it would put the row after the block at the edge — the foot of a long
+  article. Only a close is paid for out of the offset that way. A piece whose
+  block has not been measured yet is likewise not judged off screen: the
+  estimate a first frame draws from is not a position.
 - **A filter is a new list.** Switching between Unread, All, and Starred (or
   changing the search, the source, or the grouping) starts that list at its own
   top instead of anchoring a row from the one being left. Read rows leave the

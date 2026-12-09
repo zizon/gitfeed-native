@@ -195,6 +195,13 @@ if (esbuild === undefined || dom === null) {
           }
           return cachedList
         },
+        // The measure outlives the render that reported it, as it does in the
+        // controller: articleHeight is what a remount starts from.
+        articleHeight(id) { return db.heights ? db.heights.get(id) : undefined },
+        setArticleHeight(id, height) {
+          if (!db.heights) db.heights = new Map()
+          db.heights.set(id, height)
+        },
         heldCount() { return db.held.size },
         releaseHeld() {
           if (!db.held.size) return false
@@ -409,6 +416,31 @@ if (esbuild === undefined || dom === null) {
       scroller().scrollTop,
     )
     ok(!titles().includes('r10'), 'the row is gone from the list', titles().slice(0, 4))
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
+    // --- a rebuild under a piece keeps the reader where they are ---
+    // The list rebuilds for reasons that are not the reader: a refresh lands, a
+    // row is marked. The piece stays open across it, so the entry under the edge
+    // is the piece itself — and anchoring on a list *without* it would put the
+    // row after the block under the edge, which is the foot of a long article.
+    const inside = fixture(100)
+    await mount(inside)
+    inside.db.current = 'r10'
+    inside.db.read.add('r10')
+    inside.db.sticky.add('r10')
+    await render(inside)
+    await act(async function () { await sleep(30) })
+    const intoPiece = 10 * ROW + ROW + Math.floor(ARTICLE_H / 2)
+    scrollTo(intoPiece)
+    await settle(inside)
+    ok(inside.db.closes === 0, 'a reader halfway down a piece keeps it open', inside.db.closes)
+    inside.db.read.add('r60')
+    await render(inside)
+    await act(async function () { await sleep(30) })
+    ok(inside.db.closes === 0, 'a rebuild that keeps the piece does not close it', inside.db.closes)
+    ok(container.querySelector('.gf-article-slot') !== null, 'and it is still drawn')
+    ok(scroller().scrollTop === intoPiece, 'with the viewport where the reader left it', scroller().scrollTop)
     await act(async function () { root.unmount() })
     container.replaceChildren()
 

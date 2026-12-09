@@ -83,7 +83,8 @@ function ndjson(ids) {
 
 /** The controller's groups, for a fake built as one flat object. */
 const GROUPS = {
-  list: ['getList', 'countInView', 'heldCount', 'setHold', 'releaseSticky', 'trimSticky', 'releaseHeld'],
+  list: ['getList', 'countInView', 'heldCount', 'setHold', 'releaseSticky', 'trimSticky', 'releaseHeld',
+    'articleHeight', 'setArticleHeight'],
   reading: ['mark', 'select', 'closeArticle', 'move', 'toggleRead', 'toggleStar', 'openCurrent', 'escape'],
   marks: ['markAll', 'markEverything', 'markGroup', 'markFeed', 'markFolder', 'undoMark'],
   scope: ['selectFeed', 'setFilter', 'setQuery'],

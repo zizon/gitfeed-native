@@ -104,6 +104,14 @@ export interface ControllerList {
    * @returns whether that rebuilt the list.
    */
   releaseHeld(): boolean
+  /**
+   * The height the piece opened on one row reported, when its block has been
+   * measured. The list places the rows after the article from it, so it outlives
+   * the render that measured it.
+   */
+  articleHeight(id: string): number | undefined
+  /** File a measure against its row. */
+  setArticleHeight(id: string, height: number): void
 }
 
 /** What the reader does with a row: open it, mark it, move through it. */

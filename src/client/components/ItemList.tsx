@@ -32,7 +32,7 @@ import {
 /** The rows and section headers for one list, in the order the rail shows. */
 export function ItemList({ state, controller, t }: ItemListProps) {
   const [pendingUnsub, setPendingUnsub] = useState<string | null>(null)
-  const { inline, onHeight: onArticleHeight } = useInlineArticle(state)
+  const { inline, onHeight: onArticleHeight } = useInlineArticle(state, controller)
   const { list, groupBy, markOnScroll, showDigest, rowH } = useListPrefs(state, controller)
   const { counts, entries, offsets, groupFloor, itemIndex, articleIndex, total, scopeKey } = useListRows(
     state, controller, t, list, { groupBy: groupBy, rowH: rowH, inline: inline },
