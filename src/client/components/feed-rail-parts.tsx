@@ -255,66 +255,83 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
   )
 }
 
-function FeedRow({
-  feed, count, on, pending, creating, busy, t, controller, folders, onPick,
-  onConfirmRemove, onCancelRemove, onCreating, onCreateFolder, onNewFolder, onRemove,
-}: {
-  feed: Feed
-  count: number
-  on: boolean
-  pending: boolean
-  creating: MoveForm | null
-  busy: Record<string, boolean>
+/**
+ * What one row of the rail needs from the rail.
+ *
+ * The row asks a question ("unsubscribe this one?") and offers a folder field;
+ * both are the rail's state, and the answers are the rail's commands. They
+ * travelled as twelve separate props through two components, under names that
+ * disagreed with each other — the row's `pending` was the folder's
+ * `pendingRemove`, and `onRemove` asked while `onConfirmRemove` removed. One
+ * object, one name per thing.
+ */
+export interface RailRowPorts {
   t: Translate
   controller: Controller
+  busy: Record<string, boolean>
   folders: readonly string[]
+  /** The feed whose name is asking to be unsubscribed, or null. */
+  pending: string | null
+  /** The feed whose folder field is open, with the value typed so far. */
+  moving: MoveForm | null
   onPick: (id: string) => void
-  onConfirmRemove: (id: string) => void
-  onCancelRemove: () => void
-  onCreating: (next: MoveForm | null) => void
-  onCreateFolder: (id: string, value: string) => void
-  onNewFolder: (id: string) => void
+  /** Ask the pending-removal question about one feed. */
+  onAsk: (id: string) => void
+  /** Withdraw it, or the one on screen. */
+  onCancel: () => void
+  /** Answer it: unsubscribe. */
   onRemove: (id: string) => void
+  onMoving: (next: MoveForm | null) => void
+  onMove: (id: string, folder: string) => void
+  onNewFolder: (id: string) => void
+}
+
+function FeedRow({ feed, count, selected, rail }: {
+  feed: Feed
+  count: number
+  selected: boolean
+  rail: RailRowPorts
 }) {
+  const { t, controller, busy, folders, pending, moving } = rail
   const nameRef = useRef<HTMLInputElement>(null)
   /** The field the reader is typing a folder name into holds the keyboard. */
   useEffect(function () {
-    if (creating && creating.id === feed.id) nameRef.current?.focus()
-  }, [creating, feed.id])
+    if (moving && moving.id === feed.id) nameRef.current?.focus()
+  }, [moving, feed.id])
 
-  if (pending) {
+  if (pending === feed.id) {
     return (
       <ConfirmRow
         feed={feed}
         busy={busy.remove}
         t={t}
-        onConfirm={function () { onConfirmRemove(feed.id) }}
-        onCancel={onCancelRemove}
+        onConfirm={function () { rail.onRemove(feed.id) }}
+        onCancel={rail.onCancel}
       />
     )
   }
 
-  if (creating && creating.id === feed.id) {
+  if (moving && moving.id === feed.id) {
     return (
       <MoveForm
         feed={feed}
-        value={creating.value}
+        value={moving.value}
         busy={busy.folder}
         t={t}
-        onChange={function (value) { onCreating({ id: feed.id, value: value }) }}
-        onSubmit={function () { onCreateFolder(feed.id, creating.value) }}
-        onCancel={function () { onCreating(null) }}
+        onChange={function (value) { rail.onMoving({ id: feed.id, value: value }) }}
+        onSubmit={function () { rail.onMove(feed.id, moving.value) }}
+        onCancel={function () { rail.onMoving(null) }}
       />
     )
   }
 
   return (
-    <div className={`gf-feed${on ? ' on' : ''}${feed.error ? ' error' : ''}`}>
+    <div className={`gf-feed${selected ? ' on' : ''}${feed.error ? ' error' : ''}`}>
       <button
         type="button"
         className="gf-feed-main"
         title={feed.error || feed.url || ''}
-        onClick={function () { onPick(feed.id) }}
+        onClick={function () { rail.onPick(feed.id) }}
       >
         <span className="name">{feed.title}</span>
         {feed.error
@@ -328,38 +345,24 @@ function FeedRow({
         t={t}
         controller={controller}
         folders={folders}
-        onCreating={onCreating}
-        onNewFolder={onNewFolder}
-        onRemove={onRemove}
+        onCreating={rail.onMoving}
+        onNewFolder={rail.onNewFolder}
+        onRemove={rail.onAsk}
       />
     </div>
   )
 }
 
-export function FolderBlock({
-  name, unread, open, feeds, counts, selected, busy, pendingRemove, creating, t, controller, folders,
-  onPick, onConfirmRemove, onCancelRemove, onCreating, onCreateFolder, onNewFolder, onRemove,
-}: {
+export function FolderBlock({ name, unread, open, feeds, counts, selected, rail }: {
   name: string
   unread: number
   open: boolean
   feeds: readonly Feed[]
   counts: Map<string, number>
   selected: string | null
-  busy: Record<string, boolean>
-  pendingRemove: string | null
-  creating: MoveForm | null
-  t: Translate
-  controller: Controller
-  folders: readonly string[]
-  onPick: (id: string) => void
-  onConfirmRemove: (id: string) => void
-  onCancelRemove: () => void
-  onCreating: (next: MoveForm | null) => void
-  onCreateFolder: (id: string, value: string) => void
-  onNewFolder: (id: string) => void
-  onRemove: (id: string) => void
+  rail: RailRowPorts
 }) {
+  const { t, controller } = rail
   return (
     <DisclosureRow
       className="gf-folder"
@@ -392,20 +395,8 @@ export function FolderBlock({
             key={feed.id}
             feed={feed}
             count={counts.get(feed.id) || 0}
-            on={selected === feed.id}
-            pending={pendingRemove === feed.id}
-            creating={creating}
-            busy={busy}
-            t={t}
-            controller={controller}
-            folders={folders}
-            onPick={onPick}
-            onConfirmRemove={onConfirmRemove}
-            onCancelRemove={onCancelRemove}
-            onCreating={onCreating}
-            onCreateFolder={onCreateFolder}
-            onNewFolder={onNewFolder}
-            onRemove={onRemove}
+            selected={selected === feed.id}
+            rail={rail}
           />
         )
       }) : null}

@@ -27,13 +27,38 @@ export function makeDataRoot(options = {}) {
   // so their roots keep everything and stay independent of the calendar.
   writeFileSync(path.join(root, 'config.json'), JSON.stringify({ fetch: { keepMonths: 0 } }, null, 2) + '\n')
   writeFileSync(path.join(root, 'feeds.json'), JSON.stringify({ feeds: options.feeds || [] }, null, 2) + '\n')
-  writeFileSync(path.join(root, 'data', 'read.ndjson'), ndjson(options.read || []))
-  writeFileSync(path.join(root, 'data', 'starred.ndjson'), ndjson(options.starred || []))
+  writeFileSync(path.join(root, 'data', 'marks.ndjson'), marksText(options.read || [], options.starred || []))
   writeFileSync(path.join(root, 'data', 'meta.json'), '{}\n')
   for (const item of options.items || []) {
     appendItem(path.join(root, 'data', 'items'), item)
   }
   return root
+}
+
+/** A fixed act time: the fixtures assert the state, not the clock. */
+const MARKED_AT = '2026-01-01T00:00:00.000Z'
+
+/**
+ * The one marks log, in the shape `writeFold` writes: one line per id, both
+ * fields on it when both hold, sorted by id.
+ *
+ * The fixtures used to write the pre-merge `read.ndjson`/`starred.ndjson` pair,
+ * which meant every suite exercised the fold nobody's root has any more. A test
+ * that *is* about that pair writes it itself.
+ * @param {string[]} read - ids marked read.
+ * @param {string[]} starred - ids starred.
+ * @returns {string} the log's text.
+ */
+function marksText(read, starred) {
+  const ids = Array.from(new Set([...read, ...starred])).sort()
+  const lines = ids.map(function (id) {
+    const line = { id: id }
+    if (read.includes(id)) line.read = true
+    if (starred.includes(id)) line.starred = true
+    line.at = MARKED_AT
+    return JSON.stringify(line)
+  })
+  return lines.length > 0 ? `${lines.join('\n')}\n` : ''
 }
 
 /** Write one item row into its shard, creating the shard when new. */

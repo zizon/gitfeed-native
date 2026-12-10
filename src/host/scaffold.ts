@@ -12,7 +12,7 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { pathsFor } from './settings.js'
+import { DEFAULTS, pathsFor } from './settings.js'
 
 /** Entries that do not make a directory "someone else's data". */
 const IGNORED_ENTRIES = new Set(['.git', '.DS_Store', '.local'])
@@ -22,10 +22,8 @@ const FEEDS = `${JSON.stringify({
   feeds: [],
 }, null, 2)}\n`
 
-const CONFIG = `${JSON.stringify({
-  fetch: { concurrency: 6, timeoutMs: 25000, keepMonths: 6, maxSummaryChars: 0 },
-  reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'none' },
-}, null, 2)}\n`
+// The starter `config.json` is the defaults table, not a second copy of it.
+const CONFIG = `${JSON.stringify(DEFAULTS, null, 2)}\n`
 
 const GITATTRIBUTES = [
   '# Read/star state is an append-only log of events (one per line), folded by',

@@ -429,6 +429,31 @@ export async function search(rec: ServiceRecord, query: unknown, signal?: AbortS
   return { ids: ids }
 }
 
+/**
+ * Ask for the interest log's first seed, once, through the write path.
+ *
+ * The seed is a write into the data root, and a build is a read: it used to
+ * happen inline, which put an append and a `.gitattributes` edit on the stack of
+ * whoever asked for the state, outside the checkout lock that keeps a pull's
+ * autostash from swallowing it. The queue owns it now; the flag keeps a busy
+ * surface from filing the same request on every frame, and a failed write
+ * clears it so a later read tries again.
+ * @param rec - the service record.
+ * @param starred - the starred ids the archive holds.
+ * @param items - the rows they are looked up in, for the source each belongs to.
+ * @param nowMs - the seed timestamp.
+ */
+function queueInterestSeed(rec: ServiceRecord, starred: string[], items: Item[], nowMs: number): void {
+  if (starred.length === 0 || rec.life.interestSeedQueued) return
+  rec.life.interestSeedQueued = true
+  void withCheckout(rec, function () {
+    return seedFromStars(rec.config.paths.interest, starred, items, nowMs)
+  }).catch(function () {
+    // A read-only checkout is a reason to try again later, not to fail a build.
+    rec.life.interestSeedQueued = false
+  })
+}
+
 async function buildSnapshot(rec: ServiceRecord, cfg: RepoConfig, items: Item[]): Promise<ReaderStateData> {
   // The digest is the archive of the sources the reader follows. A row whose
   // source left the subscription list is still in the stores — an unsubscribe
@@ -477,9 +502,11 @@ async function buildSnapshot(rec: ServiceRecord, cfg: RepoConfig, items: Item[])
 
   // The acts that say which sources the reader reads, decayed to now. The
   // first build of a root that predates the log seeds it from the stars, which
-  // are the one explicit interest the archive already holds.
+  // are the one explicit interest the archive already holds — but a read does
+  // not write: it asks the checkout queue for that one write and answers with
+  // what the log holds now. The next read sees the seed.
   const now = Date.now()
-  await seedFromStars(rec.config.paths.interest, starred, shown, now)
+  queueInterestSeed(rec, starred, shown, now)
   const interest = await interestOf(rec.config.paths.interest, now)
 
   const data: ReaderStateData = {

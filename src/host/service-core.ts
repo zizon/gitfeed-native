@@ -144,6 +144,8 @@ export interface ServiceLife {
   /** Surfaces currently pulling frames; the probe only runs while one is. */
   attached: number
   probeWaker: (() => void) | null
+  /** The first read asks for the interest log's seed once; the write is the queue's. */
+  interestSeedQueued: boolean
   runner: JobRunner
   refreshJob: JobHandle
   syncJob: JobHandle

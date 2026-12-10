@@ -24,7 +24,7 @@ import type { StreamConnection } from './host/events.js'
 import { createHandler } from './host/http.js'
 import { useWarnSink } from './host/log.js'
 import { scaffoldData } from './host/scaffold.js'
-import { resolveRoot } from './host/settings.js'
+import { ROW_DEFAULTS, resolveRoot } from './host/settings.js'
 import { createGitfeed } from './host/service.js'
 import type { GitfeedService } from './host/service.js'
 import { registerSkill } from './host/skill.js'
@@ -44,7 +44,7 @@ function envNumber(name: string, fallback: number): number {
   return Number.isFinite(value) ? value : fallback
 }
 
-function envBool(name: string, fallback: boolean | undefined): boolean | undefined {
+function envBool(name: string, fallback: boolean): boolean {
   const raw = process.env[name]
   if (raw === undefined || raw === '') return fallback
   const text = raw.toLowerCase()
@@ -113,26 +113,29 @@ function openRoot(ctx: PluginContext, settings: GitfeedConfig): string {
 interface Limits {
   refreshMinutes: number
   idleMinutes: number
-  adaptive: boolean | undefined
+  adaptive: boolean
   maxIntervalMinutes: number
   syncMinutes: number
   syncMaxMinutes: number
-  allowGit: boolean | undefined
+  allowGit: boolean
 }
 
+/**
+ * The switches the service runs on: the row, then the environment, on top of the
+ * one table of defaults. Every field comes out resolved — a reader built from
+ * this has the same numbers whether the row set them or not.
+ * @param settings - the Host row's config.
+ * @returns the switches, clamped.
+ */
 function limitsOf(settings: GitfeedConfig): Limits {
-  const configuredRefresh = settings.refreshMinutes === undefined ? 5 : settings.refreshMinutes
-  const configuredMax = settings.maxIntervalMinutes === undefined ? 1440 : settings.maxIntervalMinutes
-  const configuredSync = settings.syncMinutes === undefined ? 10 : settings.syncMinutes
-  const configuredSyncMax = settings.syncMaxMinutes === undefined ? 60 : settings.syncMaxMinutes
   return {
-    refreshMinutes: Math.max(0, envNumber('GITFEED_LOCAL_FETCH_MIN', configuredRefresh || 0)),
-    idleMinutes: Math.max(1, Number(settings.idleMinutes) || 15),
-    adaptive: envBool('GITFEED_FETCH_ADAPTIVE', settings.adaptive),
-    maxIntervalMinutes: Math.max(1, envNumber('GITFEED_FETCH_MAX_MIN', Number.isFinite(configuredMax) ? configuredMax : 1440)),
-    syncMinutes: Math.max(0, envNumber('GITFEED_SYNC_MIN', Number.isFinite(configuredSync) ? configuredSync : 10)),
-    syncMaxMinutes: Math.max(1, envNumber('GITFEED_SYNC_MAX_MIN', Number.isFinite(configuredSyncMax) ? configuredSyncMax : 60)),
-    allowGit: envBool('GITFEED_ALLOW_GIT', settings.allowGit),
+    refreshMinutes: Math.max(0, envNumber('GITFEED_LOCAL_FETCH_MIN', settings.refreshMinutes ?? ROW_DEFAULTS.refreshMinutes)),
+    idleMinutes: Math.max(1, Number(settings.idleMinutes) || ROW_DEFAULTS.idleMinutes),
+    adaptive: envBool('GITFEED_FETCH_ADAPTIVE', settings.adaptive ?? ROW_DEFAULTS.adaptive),
+    maxIntervalMinutes: Math.max(1, envNumber('GITFEED_FETCH_MAX_MIN', settings.maxIntervalMinutes ?? ROW_DEFAULTS.maxIntervalMinutes)),
+    syncMinutes: Math.max(0, envNumber('GITFEED_SYNC_MIN', settings.syncMinutes ?? ROW_DEFAULTS.syncMinutes)),
+    syncMaxMinutes: Math.max(1, envNumber('GITFEED_SYNC_MAX_MIN', settings.syncMaxMinutes ?? ROW_DEFAULTS.syncMaxMinutes)),
+    allowGit: envBool('GITFEED_ALLOW_GIT', settings.allowGit ?? ROW_DEFAULTS.allowGit),
   }
 }
 
@@ -237,7 +240,7 @@ function logSchedule(ctx: PluginContext, root: string, limits: Limits): void {
   const fetchText = limits.refreshMinutes > 0
     ? `refreshing into .local/ every ${limits.refreshMinutes} min${fetchDetail}`
     : 'scheduled refresh disabled'
-  const syncText = limits.allowGit === false
+  const syncText = !limits.allowGit
     ? 'git actions disabled'
     : limits.syncMinutes > 0
       ? `auto-syncing read state every ${limits.syncMinutes} min (backoff to ${limits.syncMaxMinutes} min)`

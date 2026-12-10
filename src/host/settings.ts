@@ -16,6 +16,25 @@ export const DEFAULTS: RepoConfig = {
   reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'none' },
 }
 
+/**
+ * The plugin row's own switches, and what a reader gets when the row says
+ * nothing about one of them.
+ *
+ * `cordis.patch.yml` ships the same numbers so the row documents itself, and a
+ * suite holds the two together: it parsed them into separate tables once, and
+ * the tables had already drifted apart (`refreshMinutes` 5 here and 0 there,
+ * `adaptive` true here and "anything but false" there) with nothing to notice.
+ */
+export const ROW_DEFAULTS = {
+  refreshMinutes: 5,
+  idleMinutes: 15,
+  adaptive: true,
+  maxIntervalMinutes: 1440,
+  syncMinutes: 10,
+  syncMaxMinutes: 60,
+  allowGit: true,
+} as const
+
 const GROUP_BY: GroupBy[] = ['none', 'folder', 'feed']
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {

@@ -5,7 +5,7 @@ import { loadRuntimeFeeds, runFetch } from './fetch.js'
 import { createFetchJob, createSyncJob } from './jobs.js'
 import { createJobRunner } from './runner.js'
 import type { JobHandle, JobRunner } from './runner.js'
-import { pathsFor } from './settings.js'
+import { ROW_DEFAULTS, pathsFor } from './settings.js'
 import { createLiveState } from './live.js'
 import type { Item } from '../shared/types.js'
 
@@ -29,17 +29,24 @@ export function createGitfeed(options: GitfeedOptions) {
       root: root,
       logger: options.logger || console,
       paths: pathsFor(root),
-      refreshMinutes: Number.isFinite(Number(options.refreshMinutes)) ? Math.max(0, Number(options.refreshMinutes)) : 0,
-      idleMinutes: Number(options.idleMinutes) > 0 ? Number(options.idleMinutes) : 15,
-      allowGit: options.allowGit !== false,
-      adaptive: options.adaptive !== false,
+      // Resolved against the one table, not against numbers written here: the
+      // CLI and the suites build a service without the Host row, and they must
+      // get the reader the row documents.
+      refreshMinutes: Number.isFinite(Number(options.refreshMinutes))
+        ? Math.max(0, Number(options.refreshMinutes))
+        : ROW_DEFAULTS.refreshMinutes,
+      idleMinutes: Number(options.idleMinutes) > 0 ? Number(options.idleMinutes) : ROW_DEFAULTS.idleMinutes,
+      allowGit: options.allowGit ?? ROW_DEFAULTS.allowGit,
+      adaptive: options.adaptive ?? ROW_DEFAULTS.adaptive,
       maxIntervalMinutes: Number.isFinite(Number(options.maxIntervalMinutes))
         ? Math.max(1, Number(options.maxIntervalMinutes))
-        : 1440,
-      syncMinutes: Number.isFinite(Number(options.syncMinutes)) ? Math.max(0, Number(options.syncMinutes)) : 10,
+        : ROW_DEFAULTS.maxIntervalMinutes,
+      syncMinutes: Number.isFinite(Number(options.syncMinutes))
+        ? Math.max(0, Number(options.syncMinutes))
+        : ROW_DEFAULTS.syncMinutes,
       syncMaxMinutes: Number.isFinite(Number(options.syncMaxMinutes))
         ? Math.max(1, Number(options.syncMaxMinutes))
-        : 60,
+        : ROW_DEFAULTS.syncMaxMinutes,
     },
     cache: {
       itemsCache: { version: null, items: null },
@@ -58,6 +65,7 @@ export function createGitfeed(options: GitfeedOptions) {
       timers: options.timers,
       clock: options.now ?? (function () { return Date.now() }),
       attached: 0,
+      interestSeedQueued: false,
       probeWaker: null,
       runner: null as unknown as JobRunner,
       refreshJob: null as unknown as JobHandle,

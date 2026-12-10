@@ -7,6 +7,7 @@ import type { Feed } from '../../shared/types.js'
 import type { Translate } from '../locales.js'
 import { EmptyState } from './Controls.js'
 import { FixedRows, AddFeedForm, FolderBlock, RailHead } from './feed-rail-parts.js'
+import type { RailRowPorts } from './feed-rail-parts.js'
 import { SubscriptionsDialog } from './SubscriptionsDialog.js'
 
 export interface MoveForm {
@@ -39,6 +40,13 @@ export function FeedRail({ state, controller, t, compact, onPick }: FeedRailProp
   const { pick, confirmRemove, createFolder, openNewFolder } = useRailActions(
     controller, onPick, setPendingRemove, setCreating,
   )
+
+  const rail: RailRowPorts = {
+    t, controller, busy: state.busy, folders, pending: pendingRemove, moving: creating,
+    onPick: pick, onAsk: setPendingRemove, onCancel: function () { setPendingRemove(null) },
+    onRemove: function (id) { void confirmRemove(id) }, onMoving: setCreating,
+    onMove: function (id, value) { void createFolder(id, value) }, onNewFolder: openNewFolder,
+  }
 
   const rows: ReactNode[] = [
     <FixedRows
@@ -86,19 +94,7 @@ export function FeedRail({ state, controller, t, compact, onPick }: FeedRailProp
         feeds={shown}
         counts={grouped.counts}
         selected={state.feedId}
-        busy={state.busy}
-        pendingRemove={pendingRemove}
-        creating={creating}
-        t={t}
-        controller={controller}
-        folders={folders}
-        onPick={pick}
-        onConfirmRemove={function (id) { void confirmRemove(id) }}
-        onCancelRemove={function () { setPendingRemove(null) }}
-        onCreating={setCreating}
-        onCreateFolder={function (id, value) { void createFolder(id, value) }}
-        onNewFolder={openNewFolder}
-        onRemove={function (id) { setPendingRemove(id) }}
+        rail={rail}
       />,
     )
   }
