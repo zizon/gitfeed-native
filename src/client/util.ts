@@ -8,11 +8,17 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 /** The reader's local calendar day, not UTC: a row dated late in the day is
- * still that day where the reader is. */
+ * still that day where the reader is, and it is written the way the age above
+ * it is read — "3 Dec", not an ISO date that changes notation at seven days. */
 function localDay(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${month}-${day}`
+  const sameYear = date.getFullYear() === new Date().getFullYear()
+  try {
+    return date.toLocaleDateString(undefined, sameYear
+      ? { day: 'numeric', month: 'short' }
+      : { day: 'numeric', month: 'short', year: 'numeric' })
+  } catch {
+    return `${date.getDate()}/${date.getMonth() + 1}`
+  }
 }
 
 /**

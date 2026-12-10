@@ -1,5 +1,5 @@
-// The reader's Host state machine: committed items plus the local refresh
-// cache, read/star state, subscriptions, git actions, and the job runner.
+// The reader's Host state machine, assembled: the record the other four modules
+// work on, the objects it builds, and the entry that composes them.
 
 import { loadRuntimeFeeds, runFetch } from './fetch.js'
 import { createFetchJob, createSyncJob } from './jobs.js'

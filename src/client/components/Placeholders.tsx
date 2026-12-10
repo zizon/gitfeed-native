@@ -30,13 +30,3 @@ export function ErrorState({ state, controller, t }: {
     </EmptyState>
   )
 }
-
-export function EmptyArticle({ t }: { t: Translate }) {
-  // The list bar already states the counts; this pane only needs to say what to
-  // do next.
-  return (
-    <EmptyState icon={<IconRss size={28} />} title={t('page.title')}>
-      <p className="gf-placeholder-hint">{t('empty.articleHint')}</p>
-    </EmptyState>
-  )
-}

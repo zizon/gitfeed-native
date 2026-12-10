@@ -15,6 +15,10 @@ export interface ApiResponse {
   ok?: boolean
   error?: string
   output?: string
+  /** Rows the last fetch added; the refresh toast reads them. */
+  fresh?: number
+  /** Feeds the last fetch failed on. */
+  failed?: number
   version?: string
   feed?: ApiFeed
   /** Ids one query matched, in archive order. */

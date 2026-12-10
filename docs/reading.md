@@ -2,7 +2,8 @@
 
 What the page does, how the list stays still while it is being read, the order
 the sources are drawn in, and the design language the page is built from. The
-model behind the list's behaviour is [`list-state.md`](list-state.md); the wire
+review that designed the list's model is
+[`history/list-state-2026-11-13.md`](history/list-state-2026-11-13.md); the wire
 behind its updates is [`state-stream.md`](state-stream.md).
 
 ## The page
@@ -13,14 +14,19 @@ not carry its own theme setting.
 - **Filters**: Unread / All / Starred.
 - **Search** over title, summary, and feed title, answered by the Host.
 - **Feeds**: folders from the OPML import, collapsible; unread counts; error
-  marks; one "Add feed" row that opens the form. Every feed row carries its
-  actions in view — move it to another folder, mark the source read, and
-  unsubscribe (colored destructive on hover, confirmed on click), which removes
-  the subscription. An unsubscribe is a statement about future updates: the
-  articles the source already delivered stay in both stores, and because the
-  digest draws only the sources that are followed, the section leaves the list
-  while its rows stay on disk. Subscribing again brings them back with their read
-  marks. That row is the only unsubscribe entry.
+  marks; one "Add feed" row that opens the form. A feed row's actions — move it
+  to another folder, mark it read, unsubscribe — ride over the row's trailing
+  edge and appear on the row the pointer or the keyboard is on, so the name has
+  the row's width at rest; a device with no hover keeps them in view. Unsubscribe
+  is destructive only under its own glyph, and asks in place before it removes
+  the subscription; that confirm takes the keyboard while it is up, so `Esc`
+  cancels it instead of closing the page behind it. A feed that failed stays
+  listed even with nothing unread, and so does its folder: a broken source is the
+  one thing the reader has to be able to see. An unsubscribe is a statement about
+  future updates: the articles the source already delivered stay in both stores,
+  and because the list draws only the sources that are followed, the section
+  leaves the list while its rows stay on disk. Subscribing again brings them back
+  with their read marks. That row is the only unsubscribe entry.
 - **Importing and exporting**: below **Add feed**, **Import / export…** opens the
   app's own dialog. It asks in order — a numbered **Choose an OPML file** step with
   a drop target and a browse button, then **What should it do?** as two described
@@ -31,9 +37,11 @@ not carry its own theme setting.
   makes the file the whole list, and the sources it does not mention stop being
   followed — their articles stay in the archive, out of the list. The toast
   reports what changed, and a document with no feed outlines is
-  refused rather than applied, so a wrong file cannot empty the list. The
-  sources that are new are fetched in the background, so their first items
-  arrive without a **Refresh**. The same dialog's **Export** row downloads the
+  refused rather than applied, so a wrong file cannot empty the list; the dialog
+  states how many subscriptions the picked file leaves out, and **Replace** takes
+  a second press that names that number before it applies. The sources that are
+  new are fetched in the background, so their first items arrive without a
+  **Refresh**. The same dialog's **Export** row downloads the
   list as `gitfeed-subscriptions.opml` — a copy, not a backup: a custom feed
   travels as its URL, so the script behind it stays in the data repository.
 - **Moving a feed**: the folder control on a feed row opens a picker of the
@@ -59,6 +67,13 @@ not carry its own theme setting.
   whole piece out of the window — and a flat list lets rows go in one batch as
   they scroll out of the mounted band. A feed or folder that was on screen stays
   in the Feeds list for the same reason.
+  An empty list says what it is empty of and offers the way out: *All caught up*
+  with **Show all**, *No matches for “…”* with **Clear search**, *No feeds yet*
+  pointing at the Feeds list, *No items yet* with **Refresh**. While the Host is
+  answering a query the list says **Searching…** rather than claiming a result
+  it does not have. The marking capsule counts the whole library, so under
+  Starred — the one filter the library's unread rows are not all in — it says
+  **Mark everything read** instead of reading as "mark these".
 - **Read on scroll**: a row counts as read once it has been on screen for a
   moment and the viewport has moved off it, so a fling or a scrollbar drag
   leaves everything it skipped unread. The list scrolls one screen past its
@@ -96,6 +111,9 @@ not carry its own theme setting.
   copy with no git repository; the rail menu then shows why. The rail has no
   room for a labelled bar, so its refresh button and its ⋯ menu carry the same
   split: Refresh first, and Pull/Sync reads under **Read state**.
+  The status line carries the branch, its state, and the refresh cadence; a
+  failed push says so there too, while a healthy one stays a rail-menu fact. The
+  rail's marker is when the last run happened (`updated 4m`).
 - **Display preferences**: four switches — hide feeds with nothing unread, mark
   read on scroll, show the digest line in the list, and order the rail and
   grouped list by what the reader reads (see below) or by name — and a
@@ -105,9 +123,10 @@ not carry its own theme setting.
   glyph as the sidebar's own, and its label says which way it goes.
   The fold's easing comes from the theme's own motion tokens; dragging the
   divider is never eased, and `prefers-reduced-motion` turns the animation off.
+  The panel ends with the keys, which is the one place the reader can learn them.
   Per-browser, in one `localStorage` snapshot (`gitfeed.prefs`) held by the
   shared store engine; the values in `config.json` are the defaults.
-- **Keyboard**: `j`/`k` move, `m` toggle read, `s` star, `o` open original,
+- **Keyboard**: `j`/`k` move and open the row they land on, `m` toggle read, `s` star, `o` open original,
   `/` search, `u` unread, `a` all, `Esc` close article then clear search/feed.
   A dialog owns them while it is up: the import dialog, the image lightbox, and
   the reader's own panels — the display preferences and the rail's menu — take
@@ -115,6 +134,10 @@ not carry its own theme setting.
   the dialog rather than the page behind it. Those panels are still not modal:
   the list behind them keeps answering the pointer, so a switch shows what it
   does at once. Bulk marking is deliberately not on a key.
+  Because `j`/`k` open the row, moving through a list is reading it: the row they
+  land on is fetched, shown and marked read. A change of scope — filter, source,
+  search — closes the open piece, since it is no longer part of the list; a
+  refresh of the same scope keeps it.
 
 The source list's width, the collapsed source list, and open folders are
 remembered per browser; which article is open is not.
@@ -175,7 +198,9 @@ An empty list has no spot to protect, so its arrivals land at once.
   top instead of anchoring a row from the one being left. Read rows leave the
   Unread list when the reader returns to it, so anchoring a list that just got
   shorter could land the band past its end — on the gap before the end screen,
-  with nothing in it.
+  with nothing in it. The same change closes the open piece: the row it hung off
+  is not in the new list, and keeping its block would put a piece the reader did
+  not choose at the top of a list it does not belong to.
 - **Arrivals wait for the reader.** A fetch brings rows older than the newest
   ones on screen — feeds that were quiet for an hour deliver an hour's worth —
   so a new row lands *inside* the band being read, not only at its top, and
@@ -191,7 +216,8 @@ An empty list has no spot to protect, so its arrivals land at once.
   was handed at the scroll offset it was handed, and a rebuild is applied
   before paint, so the list never shows one frame of the list it replaced. The
   browser's own scroll anchoring is off for the list, so there is exactly one
-  owner of the scroll position. See [list-state.md](list-state.md).
+  owner of the scroll position. See the
+  [list model review](history/list-state-2026-11-13.md).
 - **Ties are broken by id**, on the Host (`compareItems`), so two items that
   share a timestamp cannot swap places between reloads.
 
@@ -258,11 +284,10 @@ reaches them. Its own sheet covers only the surfaces kept custom below.
   the popovers use it to take focus into themselves and give it back.
 - **Kept custom, deliberately**: feed and item rows, the section header (sticky
   in flow, re-rendered as a pinned bar when its own row is above the mounted
-  band), the float that follows the list's scroll edge, and the article's
-  `Next →` capsule — the atom set has no list-row, floating-bar, or
-  reading-capsule primitive, so these are a small token-styled sheet rather
-  than copies of a shared control. The RSS mark, the star, and the unread dot
-  are artwork the theme does not carry.
+  band), and the float that follows the list's scroll edge — the atom set has no
+  list-row or floating-bar primitive, so these are a small token-styled sheet
+  rather than copies of a shared control. The RSS mark, the star, and the unread
+  dot are artwork the theme does not carry.
 - **Tokens**: hover and selected fills use
   `--dsw-alias-interactive-bg-*`, text uses `--dsw-alias-label-*`, hairline
   dividers are `0.5px` of `--dsw-alias-border-l*`, radii come from
@@ -270,6 +295,14 @@ reaches them. Its own sheet covers only the surfaces kept custom below.
   `--dsw-alias-button-floating-fill` with `--dsw-elevation-panel`. The blue
   accent is `--dsw-alias-brand-primary-new-colorprimary-new-color`;
   `--dsw-alias-brand-primary` is the near-black/near-white fill colour.
+
+The article's prose is the theme's markdown ladder rather than a copy of it —
+`--dsw-font-markdown-base` for the body, `--dsw-font-markdown-code` and
+`-code-block` for code — so the reader's text-size setting reaches it, and the
+measure is `40em` (about 80 characters at the default) rather than the pane's
+width. Motion uses the theme's `--ds-transition-duration*` and
+`--ds-ease-in-out` rather than literal times, and `prefers-reduced-motion` turns
+the section fade, the row entrance, the fold and the spinners off.
 
 Toasts are the shared banner, so they appear centred at the top of the page
 and carry one action; Undo is the action rather than a link in a stack.

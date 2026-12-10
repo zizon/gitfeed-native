@@ -36,7 +36,10 @@ try {
   const merged = state()
   ok(merged.read === 'a', 'the readable rows fold into the merged log', merged)
   ok(merged.starred === 'a', 'and the star comes along', merged)
-  ok(merged.rows.some(function (row) { return row.id === 'b' && row.read === false && row.starred === false }),
+  // A line names the field it moved: b's read is off and says so, while the star
+  // it never touched is absent (absence folds as off, and there is no stale
+  // star line to outrank).
+  ok(merged.rows.some(function (row) { return row.id === 'b' && row.read === false }),
     'an id that is off keeps a line saying so', merged.rows)
   ok(!existsSync(file('data/read.ndjson')) && !existsSync(file('data/starred.ndjson')),
     'the two old files are gone')

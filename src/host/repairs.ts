@@ -14,34 +14,14 @@
 // the same result.
 
 import path from 'node:path'
-import { appendNdjson, ensureDir, listShards, readNdjson, updateNdjson } from './store.js'
+import { appendNdjson, ensureDir, itemMonth, listShards, readNdjson, updateNdjson } from './store.js'
+import { patchShard } from './shard.js'
 import { pathsFor } from './settings.js'
 import type { Item } from '../shared/types.js'
 
 /** The queue's path under the machine-local cache. */
 export function repairsPath(root: string): string {
   return pathsFor(root).repairs
-}
-
-/**
- * Replace the archived body of one shard's rows, keeping everything else.
- * @param file - the shard to rewrite.
- * @param longer - item id to the longer body.
- * @returns how many rows it actually replaced.
- */
-async function patchShard(file: string, longer: Map<string, string>): Promise<string[]> {
-  const applied: string[] = []
-  await updateNdjson<Item | null>(file, function (rows) {
-    const next = rows.map(function (row) {
-      if (!row) return row
-      const summary = longer.get(row.id)
-      if (summary === undefined || summary.length <= (row.summary || '').length) return row
-      applied.push(row.id)
-      return Object.assign({}, row, { summary: summary })
-    })
-    return applied.length ? next : null
-  })
-  return applied
 }
 
 /**
@@ -74,7 +54,7 @@ async function patchPending(
   let repaired = 0
   const byMonth = new Map<string, Map<string, string>>()
   for (const [id, summary] of longer) {
-    const month = byId.get(id)?.date.slice(0, 7) || ''
+    const month = itemMonth(byId.get(id)?.date || '')
     if (!month) continue
     let patch = byMonth.get(month)
     if (!patch) {
@@ -120,7 +100,7 @@ async function appendMissing(
   for (const [id] of longer) {
     const row = byId.get(id)
     if (!row) continue
-    const month = row.date.slice(0, 7)
+    const month = itemMonth(row.date)
     const bucket = byMonth.get(month)
     if (bucket) bucket.push(row)
     else byMonth.set(month, [row])

@@ -6,7 +6,7 @@
  * that says what it wants, the two strategies as described cards, and the
  * export beside them. */
 
-import { useRef, useState } from '../react.js'
+import { useMemo, useRef, useState } from '../react.js'
 import {
   Button,
   IconCheckOutlineRegular,
@@ -18,6 +18,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ClientState, Controller } from '../types.js'
 import type { Translate } from '../locales.js'
+import { outlineUrls, removedSubscriptionCount } from '../opml-outlines.js'
 
 /** What the dialog needs from its opener. */
 export interface SubscriptionsDialogProps {
@@ -35,12 +36,85 @@ interface Picked {
 }
 
 /**
+ * The feed addresses one picked file names, or an empty list when the document
+ * is not readable OPML. A parse failure is answered like a document with no
+ * feeds: there is nothing to import, and the Host would refuse it too.
+ * @param text the file, as read.
+ * @returns the comparison keys the file names.
+ */
+function readOutlineUrls(text: string): string[] {
+  try {
+    const doc = new DOMParser().parseFromString(text, 'application/xml')
+    if (doc.querySelector('parsererror') !== null) return []
+    return outlineUrls(doc)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * What the primary button says: the strategy, and — for a Replace that would
+ * remove something — the armed confirm form that names the number.
+ */
+function actionLabel(t: Translate, picked: Picked | null, replace: boolean, armed: boolean, removed: number): string {
+  if (picked === null) return t('subs.chooseFirst')
+  if (!replace) return t('subs.mergeAction')
+  if (armed && removed > 0) return t('subs.replaceConfirm', { n: removed })
+  return t('subs.replaceAction')
+}
+
+/** Cancel, and the one action the picked file unlocks. */
+function DialogFooter({ t, busy, ready, action, onClose, onPress }: {
+  t: Translate
+  busy: boolean
+  ready: boolean
+  action: string
+  onClose: () => void
+  onPress: () => void
+}) {
+  return (
+    <>
+      <Button variant="outline" disabled={busy} onClick={onClose}>{t('action.cancel')}</Button>
+      <Button variant="primary" className="gf-subs-primary" disabled={!ready || busy} onClick={onPress}>{action}</Button>
+    </>
+  )
+}
+
+/** The export half: what the file will hold, and the download beside it. */
+function ExportRow({ t, busy, exporting, count, onExport }: {
+  t: Translate
+  busy: boolean
+  exporting: boolean
+  count: number
+  onExport: () => void
+}) {
+  return (
+    <section className="gf-subs-export">
+      <div className="gf-subs-export-text">
+        <h3 className="gf-subs-step-title">{t('subs.exportTitle')}</h3>
+        <p className="gf-subs-export-hint">{t('subs.exportHint', { n: count })}</p>
+      </div>
+      <Button
+        className="gf-subs-download"
+        variant="outline"
+        size="sm"
+        icon={<IconDownloadOutlineRegular size={14} />}
+        disabled={busy || count === 0}
+        onClick={onExport}
+      >
+        {exporting ? t('subs.exporting') : t('subs.download')}
+      </Button>
+    </section>
+  )
+}
+
+/**
  * The two strategies as described cards: one is a choice, and each says what it
  * does before it is pressed.
  */
-function ModeCards({ t, count, replace, onReplace }: {
+function ModeCards({ t, removed, replace, onReplace }: {
   t: Translate
-  count: number
+  removed: number | null
   replace: boolean
   onReplace: (value: boolean) => void
 }) {
@@ -71,7 +145,9 @@ function ModeCards({ t, count, replace, onReplace }: {
           <IconWarningOutlineRegular size={14} />
           <span className="gf-subs-mode-name">{t('subs.replace')}</span>
         </span>
-        <span className="gf-subs-mode-hint">{t('subs.replaceHint', { n: count })}</span>
+        <span className="gf-subs-mode-hint">
+          {removed ? t('subs.replaceHintCount', { n: removed }) : t('subs.replaceHint')}
+        </span>
       </button>
     </div>
   )
@@ -81,10 +157,11 @@ function ModeCards({ t, count, replace, onReplace }: {
  * Step one: the file. A drop target that says what it wants, the browse button
  * inside it, and the file it now holds.
  */
-export function FileStep({ t, busy, picked, onPick }: {
+export function FileStep({ t, busy, picked, error, onPick }: {
   t: Translate
   busy: boolean
   picked: Picked | null
+  error: string | null
   onPick: (picked: Picked | null) => void
 }) {
   const [dragging, setDragging] = useState(false)
@@ -158,6 +235,7 @@ export function FileStep({ t, busy, picked, onPick }: {
             </>
           )}
       </div>
+      {error === null ? null : <span className="gf-subs-mode-hint" role="alert">{error}</span>}
     </section>
   )
 }
@@ -165,30 +243,58 @@ export function FileStep({ t, busy, picked, onPick }: {
 export function SubscriptionsDialog({ state, controller, t, onClose }: SubscriptionsDialogProps) {
   const [picked, setPicked] = useState<Picked | null>(null)
   const [replace, setReplace] = useState(false)
+  // Replace asks twice when it would remove something: the first press turns
+  // the primary button into the number it is about to drop, the second runs it.
+  const [armed, setArmed] = useState(false)
 
   const busyImport = state.busy.import
   const busyExport = state.busy.export
   const busy = busyImport || busyExport
   const count = state.feeds.length
+  const fileUrls = useMemo(function () {
+    return picked === null ? [] : readOutlineUrls(picked.text)
+  }, [picked])
+  const noFeeds = picked !== null && fileUrls.length === 0
+  const removed = useMemo(function () {
+    if (picked === null || noFeeds) return 0
+    return removedSubscriptionCount(state.feeds.map(function (feed) { return feed.url }), fileUrls)
+  }, [picked, noFeeds, fileUrls, state.feeds])
+  const needsConfirm = replace && !noFeeds && removed > 0
 
   function close() {
     if (busy) return
     onClose()
   }
 
+  function pick(next: Picked | null) {
+    setPicked(next)
+    setArmed(false)
+  }
+
+  function choose(value: boolean) {
+    setReplace(value)
+    setArmed(false)
+  }
+
   async function submit() {
-    if (!picked || busy) return
+    if (!picked || busy || noFeeds) return
     const ok = await controller.feeds.importOpml(picked.text, replace)
     if (ok) onClose()
+    else setArmed(false)
+  }
+
+  function press() {
+    if (!picked || busy || noFeeds) return
+    if (needsConfirm && !armed) {
+      setArmed(true)
+      return
+    }
+    void submit()
   }
 
   const action = busyImport
     ? t('subs.importing')
-    : picked === null
-      ? t('subs.chooseFirst')
-      : replace
-        ? t('subs.replaceAction', { n: count })
-        : t('subs.mergeAction')
+    : actionLabel(t, picked, replace, armed, removed)
 
   return (
     <Modal
@@ -198,42 +304,44 @@ export function SubscriptionsDialog({ state, controller, t, onClose }: Subscript
       description={t('subs.description')}
       onClose={close}
       className="gf-subs-dialog"
-      footer={(
-        <>
-          <Button variant="outline" disabled={busy} onClick={close}>{t('action.cancel')}</Button>
-          <Button variant="primary" disabled={picked === null || busy} onClick={function () { void submit() }}>
-            {action}
-          </Button>
-        </>
-      )}
+      footer={<DialogFooter
+        t={t}
+        busy={busy}
+        ready={picked !== null && !noFeeds}
+        action={action}
+        onClose={close}
+        onPress={press}
+      />}
     >
       <div className="gf-subs">
-        <FileStep t={t} busy={busy} picked={picked} onPick={setPicked} />
+        <FileStep
+          t={t}
+          busy={busy}
+          picked={picked}
+          error={noFeeds ? t('subs.noOutlines') : null}
+          onPick={pick}
+        />
 
         <section className="gf-subs-step">
           <h3 className="gf-subs-step-title">
             <span className="gf-subs-step-num" aria-hidden="true">2</span>
             {t('subs.stepMode')}
           </h3>
-          <ModeCards t={t} count={count} replace={replace} onReplace={setReplace} />
+          <ModeCards
+            t={t}
+            removed={picked === null || noFeeds ? null : removed}
+            replace={replace}
+            onReplace={choose}
+          />
         </section>
 
-        <section className="gf-subs-export">
-          <div className="gf-subs-export-text">
-            <h3 className="gf-subs-step-title">{t('subs.exportTitle')}</h3>
-            <p className="gf-subs-export-hint">{t('subs.exportHint', { n: count })}</p>
-          </div>
-          <Button
-            className="gf-subs-download"
-            variant="outline"
-            size="sm"
-            icon={<IconDownloadOutlineRegular size={14} />}
-            disabled={busy || count === 0}
-            onClick={function () { void controller.feeds.exportOpml() }}
-          >
-            {busyExport ? t('subs.exporting') : t('subs.download')}
-          </Button>
-        </section>
+        <ExportRow
+          t={t}
+          busy={busy}
+          exporting={busyExport}
+          count={count}
+          onExport={function () { void controller.feeds.exportOpml() }}
+        />
       </div>
     </Modal>
   )

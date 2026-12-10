@@ -13,6 +13,7 @@ import { domModules, esbuildBin, finish, ok, repoRoot, skip } from './harness.mj
 import { groupedController } from './fixtures.mjs'
 
 const esbuild = esbuildBin()
+const { primitivesStub } = await import('./dom-stub.mjs')
 const dom = domModules()
 
 if (esbuild === undefined || dom === null) {
@@ -29,58 +30,9 @@ if (esbuild === undefined || dom === null) {
     mkdirSync(path.join(out, 'node_modules'), { recursive: true })
     symlinkSync(reactDir, path.join(out, 'node_modules', 'react'), 'dir')
     symlinkSync(domDir, path.join(out, 'node_modules', 'react-dom'), 'dir')
-    // The atom set is the shell's: for the list under test it is a control
-    // shape and a few glyphs, which is all the stub has to be.
-    writeFileSync(stub, [
-      "import * as React from 'react'",
-      "const button = (props) => React.createElement('button', {",
-      "  type: 'button', className: props.className, disabled: props.disabled,",
-      "  title: props.title, 'aria-label': props['aria-label'], onClick: props.onClick,",
-      '}, props.children)',
-      'export const Button = button',
-      "export const Input = (props) => React.createElement('input', {",
-      '  className: props.className, type: props.type, value: props.value,',
-      '  placeholder: props.placeholder, onChange: props.onChange, disabled: props.disabled,',
-      "  'aria-label': props['aria-label'], autoComplete: props.autoComplete,",
-      '})',
-      'export const MenuItemButton = button',
-      'export const Menu = (props) => props.open',
-      "  ? React.createElement('div', { className: props.className }, props.children)",
-      '  : (props.anchor || null)',
-      "export const MenuSurface = (props) => React.createElement('div', { className: props.className }, props.children)",
-      'export const Tooltip = (props) => React.createElement(React.Fragment, null, props.children)',
-      "const glyph = (name) => () => React.createElement('svg', { 'data-glyph': name })",
-      "export const IconChevronDownOutlineRegular = glyph('down')",
-      "export const IconChevronRightOutlineRegular = glyph('right')",
-      "export const IconPlusOutlineRegular = glyph('plus')",
-      "export const IconCheckOutlineRegular = glyph('check')",
-      "export const IconCloseOutlineRegular = glyph('close')",
-      "export const IconWarningOutlineRegular = glyph('warning')",
-      "export const IconPanelLeftOutlineRegular = glyph('panel-left')",
-      "export const modalSelector = '[role=\"dialog\"][aria-modal=\"true\"], [data-menu-popup], [role=\"menu\"]'",
-      'export const DisclosureRow = (props) => React.createElement(\'div\', { className: props.className },',
-      "  React.createElement('div', null, React.createElement('div', {",
-      "    'data-disclosure-row': '', role: props.expandOnRowClick ? 'button' : undefined,",
-      "    'aria-expanded': props.expandOnRowClick ? props.open : undefined,",
-      '    onClick: props.expandOnRowClick ? props.onToggle : undefined,',
-      "  }, React.createElement('span', { className: props.titleClassName }, props.title)), props.headerAccessory),",
-      '  props.open ? props.children : null)',
-      'export function isBehindModal() { return false }',
-      "export const IconUploadOutlineRegular = glyph('upload')",
-      "export const IconCopyOutlineRegular = glyph('copy')",
-      "export const IconRightUpOutlineRegular = glyph('right-up')",
-      'export const ImageLightbox = () => null',
-      'export function useClipboardCopy(text) {',
-      '  const [copied, setCopied] = React.useState(false)',
-      '  return { copied, onCopy: function () { setCopied(true) } }',
-      '}',
-      "export const IconDownloadOutlineRegular = glyph('download')",
-      'export const Modal = (props) => props.open',
-      "  ? React.createElement('div', { className: props.className, role: 'dialog' }, props.children, props.footer)",
-      '  : null',
-      "export function fileSizeText(bytes) { return bytes + 'B' }",
-      '',
-    ].join('\n'))
+    // The atom set is the shell's: one shared stand-in, so a control behaves
+    // the same here as it does in the page and confirm suites.
+    writeFileSync(stub, primitivesStub())
 
     execFileSync(esbuild, [
       path.join(repoRoot, 'src', 'client', 'components', 'ItemList.tsx'),
@@ -757,6 +709,182 @@ if (esbuild === undefined || dom === null) {
     }))).names
     ok(JSON.stringify(switchedOff.slice(3)) === JSON.stringify(['Daily', 'Alder', 'Birch', 'Weekly', 'Cedar']),
       'the preference turns the order back to the names', switchedOff)
+
+    // A feed that failed is the one thing the reader has to be able to see, so
+    // "hide feeds with nothing unread" does not hide it, and its folder opens
+    // for it instead of standing there collapsed with no content.
+    const failing = await renderRail(railEnv({
+      feeds: [
+        { id: 'f-d', url: null, title: 'Broken', folder: 'Paperwork', siteUrl: null, error: 'HTTP 404', checkedAt: null },
+      ],
+      filter: 'unread',
+      hideEmpty: true,
+      folderOpen: {},
+    }))
+    ok(JSON.stringify(failing.names.slice(3)) === JSON.stringify(['Paperwork', 'Broken']),
+      'a broken feed is drawn with nothing unread, and its folder opens for it', failing.names)
+
+    // --- Replace names what it would remove, and asks twice ---
+    // The review's two facts: the hint counted the whole list instead of what
+    // the file leaves out, and one press dropped the rest with no second press
+    // and no undo. The count is pure, so it is checked directly first; the
+    // dialog is then driven through the two-press path.
+    const outlineBundle = path.join(out, 'opml-outlines.mjs')
+    execFileSync(esbuild, [
+      path.join(repoRoot, 'src', 'client', 'opml-outlines.ts'),
+      '--bundle',
+      '--format=esm',
+      '--platform=node',
+      `--outfile=${outlineBundle}`,
+      '--log-level=warning',
+    ])
+    const { normalizeFeedUrl, outlineUrls, removedSubscriptionCount } = await import(pathToFileURL(outlineBundle).href)
+    const opmlDocument = (body) => `<?xml version="1.0"?><opml version="2.0"><body>${body}</body></opml>`
+    const outlineDoc = new DOMParser().parseFromString(opmlDocument(
+      '<outline text="Daily">'
+        + '<outline text="A" xmlUrl="https://Example.com/a/"/>'
+        + '<outline text="Empty" xmlUrl=""/>'
+        + '</outline>'
+        + '<outline text="C" xmlUrl="https://example.com/c"/>'
+        + '<outline text="Folder only" title="No url"/>',
+    ), 'application/xml')
+    const named = outlineUrls(outlineDoc)
+    ok(JSON.stringify(named) === JSON.stringify(['https://example.com/a', 'https://example.com/c']),
+      'only outlines with a non-empty xmlUrl are feeds', named)
+    const normalised = normalizeFeedUrl('  HTTPS://Example.com/a/ ')
+    ok(normalised === 'https://example.com/a',
+      'and a URL compares trimmed, lowercased, and without its trailing slash', normalised)
+    const wouldGo = removedSubscriptionCount(
+      ['https://example.com/a/', 'https://example.com/b', null],
+      ['https://example.com/a', 'https://example.com/c'],
+    )
+    ok(wouldGo === 2, 'the removed count is the subscriptions the file does not name', wouldGo)
+
+    const subsFeeds = [
+      { id: 's-a', url: 'https://example.com/a/', title: 'Alpha', folder: 'Daily', siteUrl: null, error: null, checkedAt: null },
+      { id: 's-b', url: 'https://example.com/b', title: 'Beta', folder: 'Daily', siteUrl: null, error: null, checkedAt: null },
+      { id: 's-c', url: 'https://example.com/c', title: 'Gamma', folder: 'Weekly', siteUrl: null, error: null, checkedAt: null },
+    ]
+    let imported = null
+    function subsEnv() {
+      const env = railEnv({ feeds: subsFeeds })
+      env.controller.feeds.importOpml = function (text, replaceMode) {
+        imported = { text: text, replace: replaceMode }
+        return Promise.resolve(true)
+      }
+      return env
+    }
+    async function openSubscriptions(env) {
+      container.innerHTML = ''
+      const host = document.createElement('div')
+      container.appendChild(host)
+      const root = createRoot(host)
+      await act(async function () {
+        root.render(React.createElement(FeedRail, {
+          state: env.state, controller: env.controller, t: t, compact: false,
+        }))
+      })
+      const importRow = [...host.querySelectorAll('.gf-feed-main')].find(function (button) {
+        return button.textContent.includes(t('action.importExport'))
+      })
+      await act(async function () { importRow.click() })
+      return { host: host, root: root }
+    }
+    async function pickFile(host, text) {
+      const input = host.querySelector('.gf-subs-file')
+      // The component reads a file through name, size, and text only, so a
+      // plain object keeps the test off jsdom's File.text support.
+      const file = { name: 'subscriptions.opml', size: text.length, text: async function () { return text } }
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+      await act(async function () {
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        await sleep(0)
+      })
+    }
+    const pickUrls = (urls) => opmlDocument(urls.map(function (url, i) {
+      return `<outline text="Feed ${i}" xmlUrl="${url}"/>`
+    }).join(''))
+    const primaryButton = (host) => host.querySelector('.gf-subs-primary')
+    const replaceHint = (host) => host.querySelector('.gf-subs-mode.danger .gf-subs-mode-hint').textContent
+    async function chooseMode(host, index) {
+      await act(async function () { host.querySelectorAll('.gf-subs-mode')[index].click() })
+    }
+
+    {
+      imported = null
+      const view = await openSubscriptions(subsEnv())
+      const host = view.host
+      ok(replaceHint(host) === t('subs.replaceHint'),
+        'before a file the Replace hint prints no count', replaceHint(host))
+      await pickFile(host, pickUrls(['https://EXAMPLE.com/a/', 'https://example.com/b']))
+      ok(replaceHint(host) === t('subs.replaceHintCount', { n: 1 }),
+        'after a file the Replace hint counts only the subscriptions it leaves out', replaceHint(host))
+      await chooseMode(host, 1)
+      ok(primaryButton(host).textContent === t('subs.replaceAction'),
+        'Replace with a file starts on the action label, not the confirm', primaryButton(host).textContent)
+      await act(async function () { primaryButton(host).click() })
+      ok(imported === null, 'the first press only arms the replace', imported)
+      ok(primaryButton(host).textContent === t('subs.replaceConfirm', { n: 1 }),
+        'and the armed button names the subscriptions it would remove', primaryButton(host).textContent)
+      await act(async function () { primaryButton(host).click(); await sleep(0) })
+      ok(imported !== null && imported.replace === true, 'the second press runs the replace', imported)
+      ok(host.querySelector('.gf-subs') === null, 'and a successful import closes the dialog', host.querySelector('.gf-subs'))
+      await act(async function () { view.root.unmount() })
+    }
+
+    {
+      imported = null
+      const view = await openSubscriptions(subsEnv())
+      const host = view.host
+      await pickFile(host, pickUrls(['https://example.com/a', 'https://example.com/b', 'https://example.com/c']))
+      ok(replaceHint(host) === t('subs.replaceHint'),
+        'a file that names every subscription says the file simply becomes the list', replaceHint(host))
+      await chooseMode(host, 1)
+      await act(async function () { primaryButton(host).click(); await sleep(0) })
+      ok(imported !== null && imported.replace === true && host.querySelector('.gf-subs') === null,
+        'with nothing to remove, one press replaces', imported)
+      await act(async function () { view.root.unmount() })
+    }
+
+    {
+      imported = null
+      const view = await openSubscriptions(subsEnv())
+      const host = view.host
+      await pickFile(host, opmlDocument('<outline text="Daily"><outline text="Folder only" title="No url"/></outline>'))
+      ok(host.textContent.includes(t('subs.noOutlines')),
+        'a file with no feeds is refused in the dialog', host.textContent.includes(t('subs.noOutlines')))
+      ok(primaryButton(host).disabled, 'and the primary action stays disabled', primaryButton(host).disabled)
+      ok(replaceHint(host) === t('subs.replaceHint'), 'the refusal prints no removed count', replaceHint(host))
+      await act(async function () { primaryButton(host).click(); await sleep(0) })
+      ok(imported === null, 'so the Host never sees the file', imported)
+      await act(async function () { view.root.unmount() })
+    }
+
+    {
+      imported = null
+      const view = await openSubscriptions(subsEnv())
+      const host = view.host
+      await pickFile(host, pickUrls(['https://example.com/a']))
+      await chooseMode(host, 1)
+      await act(async function () { primaryButton(host).click() })
+      ok(primaryButton(host).textContent === t('subs.replaceConfirm', { n: 2 }),
+        'the confirm names two removals while armed', primaryButton(host).textContent)
+      await pickFile(host, pickUrls(['https://example.com/a']))
+      ok(primaryButton(host).textContent === t('subs.replaceAction'),
+        'choosing another file disarms the confirm', primaryButton(host).textContent)
+      await act(async function () { primaryButton(host).click() })
+      ok(primaryButton(host).textContent === t('subs.replaceConfirm', { n: 2 }),
+        'and it can be armed again', primaryButton(host).textContent)
+      await chooseMode(host, 0)
+      await chooseMode(host, 1)
+      ok(primaryButton(host).textContent === t('subs.replaceAction'),
+        'changing the strategy disarms it too', primaryButton(host).textContent)
+      await chooseMode(host, 0)
+      await act(async function () { primaryButton(host).click(); await sleep(0) })
+      ok(imported !== null && imported.replace === false && host.querySelector('.gf-subs') === null,
+        'Merge still imports on one press', imported)
+      await act(async function () { view.root.unmount() })
+    }
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

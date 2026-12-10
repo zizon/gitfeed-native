@@ -15,7 +15,7 @@
 import { existsSync } from 'node:fs'
 import { readFile, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { readMarks, writeMarks } from './marks.js'
+import { readMarksWithTimes, writeFold } from './marks.js'
 import type { MarkPaths } from './marks.js'
 import { readJson, writeJson } from './store.js'
 
@@ -103,10 +103,11 @@ async function remove(file: string): Promise<void> {
 async function drainLegacy(root: string): Promise<boolean> {
   const paths = markPaths(root)
   if (!existsSync(paths.read) && !existsSync(paths.starred)) return false
-  const state = await readMarks(paths)
+  const fold = await readMarksWithTimes(paths)
   await ensureAttribute(root, 'data/marks.ndjson merge=union',
     '# Read/star state is one append-only log of events (one per line), folded by')
-  await writeMarks(paths.marks, state, new Date().toISOString())
+  // The lines keep the times they had: a drain is a format move, not an event.
+  await writeFold(paths.marks, fold)
   await remove(paths.read)
   await remove(paths.starred)
   return true

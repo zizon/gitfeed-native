@@ -18,6 +18,12 @@ import type { Feed, GitInfo, Item, ReaderPrefs, ScheduleJobInfo } from './types.
 
 /** Where the Host mounts the event stream; the Client half opens it by name. */
 export const STREAM_PATH = '/gitfeed/events'
+/**
+ * Where the Host mounts the JSON API. The mount, the router and the Client's
+ * request builder all read this one value: three literals meant one edit could
+ * 404 every request.
+ */
+export const API_PREFIX = '/gitfeed/api'
 /** Version of the frame shapes below. A surface that sees another one reloads. */
 export const PROTOCOL = 1
 /** How long a streaming Host waits between probes of the data root, in ms. */

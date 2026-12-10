@@ -69,16 +69,21 @@ data/items/*.ndjson merge=union
 A root written before the merge keeps its two files — `data/read.ndjson` and
 `data/starred.ndjson`, one field per file — and is still read: the fold takes the
 merged log plus whichever of the two old files is there. `Sync` runs the
-migration, which folds them into `data/marks.ndjson` (one line per id, both
-fields, so an id that is *off* keeps a line and a stale line from another machine
-loses on time), deletes the pair in the same commit, and records the root's
-version in `data/schema.json`. A root a newer build has already moved is refused
+migration, which folds them into `data/marks.ndjson` (one line per id, or one per
+field where the two moved at different times, so an id that is *off* keeps a line
+and a stale line from another machine loses on time), deletes the pair in the
+same commit, and records the root's version in `data/schema.json`. A root a newer
+build has already moved is refused
 with both versions named rather than half-upgraded.
 
-The log is bounded by `Sync`, which folds it to one winning line per id before
-it stages: an id that is *off* keeps a line saying so, so folding drops nothing
-and a stale line merged in from another machine loses on time instead of coming
-back. Between syncs the file only grows by appends.
+The log is bounded by `Sync`, which folds it to the winning lines before it
+stages: an id that is *off* keeps a line saying so, so folding drops nothing and
+a stale line merged in from another machine loses on time instead of coming
+back. A kept line carries **the time of the event it kept**, never the time of
+the rewrite: stamping a folded line with the sync's clock would make it newer
+than an unmark another machine made before that sync ran, which is the
+resurrection the log exists to prevent. Between syncs the file only grows by
+appends.
 
 A fetch only ever appends item shards, and the reader only ever appends read/star
 state and attention; unsubscribing is the one operation that rewrites a shard in place, which

@@ -1,9 +1,10 @@
-// The hooks that watch the document: mounting, width, outside clicks, popover
-// focus, and the one-keyboard-owner arbitration for multiple surfaces. The list's
+// The hooks that watch the document: mounting, outside clicks, popover focus,
+// the in-place confirm's keyboard, and the one-keyboard-owner arbitration for
+// multiple surfaces. The list's
 // own machinery is `list-hooks.ts`; a module named for its subject says which.
 
 import { focusWithoutRing, isBehindModal, modalSelector } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { useEffect, useLayoutEffect, useRef, useState } from './react.js'
+import { useEffect, useRef } from './react.js'
 import type { RefObject } from './react.js'
 import type { Controller } from './types.js'
 
@@ -61,32 +62,97 @@ export function usePopoverFocus(panel: RefObject<HTMLElement | null>, open: bool
   }, [panel, open])
 }
 
+/** The Cancel control inside an in-place confirm, wherever the row puts it. */
+const confirmCancel = '.gf-confirm-cancel'
+
+/**
+ * The control that armed an in-place confirm, found by the label it carries.
+ * The confirm replaced that control with rows of its own, so the element that
+ * gets the keyboard back is a different node: the label is what outlives it.
+ * @param label - the control's aria-label.
+ * @returns the first element still in the document under that label.
+ */
+function labelled(label: string): HTMLElement | null {
+  for (const element of document.querySelectorAll<HTMLElement>('[aria-label]')) {
+    if (element.getAttribute('aria-label') === label && element.isConnected) return element
+  }
+  return null
+}
+
+/** What an in-place confirm reads off a keydown. */
+export interface ConfirmKeyEvent {
+  key: string
+  preventDefault: () => void
+}
+
+/**
+ * The keyboard of an in-place confirm — the row that swaps a control for "are
+ * you sure?".
+ *
+ * The control that armed it left the DOM with the row it was in, so the Cancel
+ * button takes the keyboard when the confirm appears. Escape cancels from
+ * inside the confirm and stops there: the surface's own window handler leaves a
+ * handled Escape alone, and an unhandled one would close the open article
+ * instead of putting this row away. A cancel hands the keyboard back to the
+ * control the confirm replaced — read from the label it keeps, because the
+ * element itself is new. A reader who moved on keeps wherever they went.
+ * @param openerLabel - the aria-label of the control the confirm replaced.
+ * @param active - whether the confirm is the row's current shape.
+ * @param onCancel - what the Cancel button runs.
+ * @returns the ref for the confirm row, and the keydown it answers.
+ */
+export function useConfirmRow(openerLabel: string, active: boolean, onCancel: () => void): {
+  rowRef: RefObject<HTMLDivElement | null>
+  onKeyDown: (event: ConfirmKeyEvent) => void
+} {
+  const rowRef = useRef<HTMLDivElement | null>(null)
+  // The newest cancel, read through a ref: a re-render of the row must not
+  // re-run the effect that holds the keyboard.
+  const cancel = useRef(onCancel)
+  cancel.current = onCancel
+
+  useEffect(function () {
+    if (!active) return
+    const row = rowRef.current
+    const button = row ? row.querySelector<HTMLElement>(confirmCancel) : null
+    if (button) focusWithoutRing(button)
+    return function () {
+      // The confirm still holds the keyboard: its own buttons left, or focus
+      // fell to the document when they did. Anything else is where the reader
+      // moved, and is not ours to take back.
+      const focus = document.activeElement
+      const unclaimed = focus === null || focus === document.body || !focus.isConnected
+      if (!unclaimed && row !== null && !row.contains(focus)) return
+      const opener = labelled(openerLabel)
+      if (!opener) return
+      focusWithoutRing(opener)
+      // A control a hover reveals cannot hold the keyboard while it is hidden,
+      // so the row's own button takes it: the row then has focus-within, which
+      // is what reveals the actions again, and Tab reaches them from there.
+      if (document.activeElement !== opener) {
+        const feed = opener.closest<HTMLElement>('.gf-feed')
+        const main = feed ? feed.querySelector<HTMLElement>('.gf-feed-main') : null
+        if (main) focusWithoutRing(main)
+      }
+    }
+  }, [active, openerLabel])
+
+  function onKeyDown(event: ConfirmKeyEvent): void {
+    if (event.key !== 'Escape') return
+    // Handled here, so the window handler leaves it alone: the confirm is armed
+    // over an open article, and Escape is meant for the confirm.
+    event.preventDefault()
+    cancel.current()
+  }
+
+  return { rowRef: rowRef, onKeyDown: onKeyDown }
+}
+
 export function useMount(controller: Controller): void {
   useEffect(function () {
     controller.mount()
     return function () { controller.unmount() }
   }, [controller])
-}
-
-export function useElementWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0)
-  // Measure before the first paint: a 0 width renders the rail in its narrow
-  // layout for one frame and then flips to the wide one, which reads as a jump.
-  useLayoutEffect(function () {
-    const el = ref.current
-    if (!el) return
-    let alive = true
-    const observer = new ResizeObserver(function (entries) {
-      if (alive) setWidth(entries[0].contentRect.width)
-    })
-    observer.observe(el)
-    setWidth(el.clientWidth)
-    return function () {
-      alive = false
-      observer.disconnect()
-    }
-  }, [ref])
-  return width
 }
 
 export function useOutsideClose(

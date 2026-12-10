@@ -3,7 +3,8 @@
 Each reader surface opens one server-sent event stream from the Host, receives
 the archive once, and then only what changed. This note covers what the wire
 carries, how a surface that reconnected catches up, and what the stream costs.
-The boundaries it sits on are reviewed in [`async-api.md`](async-api.md).
+The boundaries it sits on are reviewed in
+[`history/async-api-2026-11-09.md`](history/async-api-2026-11-09.md).
 
 The stream is pulled. The route asks the Host for the next frame, writes it, and
 only then asks for another, so a surface that is slow to read stops the producer

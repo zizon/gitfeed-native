@@ -332,7 +332,13 @@ async function runAction(rec: TransportRecord, name: string): Promise<void> {
   try {
     const payload = await request(`/${name}`, {})
     if (name === 'fetch') {
-      rec.ports.toast(rec.t('toast.fetch', { summary: payload.output || 'ok' }))
+      // The Host's own run summary is a log line, not a sentence for a reader:
+      // the counts the action already returns say the same thing in the app's
+      // words.
+      rec.ports.toast(rec.t('toast.fetched', {
+        fresh: Number(payload.fresh) || 0,
+        failed: Number(payload.failed) || 0,
+      }))
     } else if (name === 'pull') {
       rec.ports.toast(rec.t('toast.pull'))
     } else if (name === 'sync') {
@@ -352,7 +358,7 @@ function mount(rec: TransportRecord): void {
   rec.mounted += 1
   if (rec.mounted > 1) return
   openStream(rec)
-  // A tab that was away may come back to a rec.stream the browser dropped.
+  // A tab that was away may come back to a stream the browser dropped.
   rec.visibilityHandler = function () {
     if (document.visibilityState !== 'visible') return
     if (rec.streaming) return

@@ -27,7 +27,7 @@ if (esbuild === undefined) {
     ])
     const windowModule = await import(pathToFileURL(bundle).href)
     const {
-      articleOutOfBand, groupFloorOf, lowerBound, offsetIndex, passOf, scrollAfterRebuild,
+      articleOutOfBand, entryInView, groupFloorOf, lowerBound, offsetIndex, passOf, scrollAfterRebuild,
       scrollReads, settledAbove, windowOf, withoutArticle,
     } = windowModule
 
@@ -376,6 +376,14 @@ if (esbuild === undefined) {
     ok(settledAbove(flat, 16, read).join(',') === 'r0,r1,r5',
       'every read row above the band settles, whichever row the article is on',
       settledAbove(flat, 16, read))
+    // The band carries an overscan, so "is it mounted" and "does the reader see
+    // it" are different questions: the article's bar asks the second one.
+    const sight = [row('a', 66), row('b', 66)]
+    const sightOffsets = offsetIndex(sight)
+    ok(entryInView(sight, sightOffsets, 0, 0, 100) === true, 'a row inside the viewport is in view')
+    ok(entryInView(sight, sightOffsets, 1, 0, 100) === true, 'one straddling the bottom edge is in view')
+    ok(entryInView(sight, sightOffsets, 0, 70, 100) === false, 'a row scrolled above the viewport is not')
+    ok(entryInView(sight, sightOffsets, 2, 0, 100) === false, 'an index past the end is not in view')
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

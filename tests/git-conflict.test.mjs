@@ -170,8 +170,12 @@ ok(/migrated the data root \(schema 1 -> 2/.test(foldedSync.output || ''),
   'and says it moved the root, so the upgrade is not silent', foldedSync.output)
 const remoteLog = git(second, ['show', 'origin/main:data/marks.ndjson']).trim().split('\n').map((line) => JSON.parse(line))
 ok(remoteLog.length === 2, 'one line per id, not one per act', remoteLog.length)
-ok(remoteLog.every(function (row) { return row.read === false && row.starred === false }),
-  'and the folded lines still say those ids are unread and unstarred', remoteLog)
+// A line names the field it moved: each id's read says off, and the star these
+// rows never carried is absent (which folds as off).
+ok(remoteLog.every(function (row) { return row.read === false }),
+  'and the folded lines still say those ids are unread', remoteLog)
+ok(!remoteLog.some(function (row) { return row.starred === true }),
+  'and none of them claims a star', remoteLog)
 const remoteData = git(second, ['ls-tree', '--name-only', 'origin/main', 'data/']).split('\n').filter(Boolean)
 ok(remoteData.includes('data/marks.ndjson'), 'the merged log is the one that travels', remoteData)
 ok(!remoteData.includes('data/read.ndjson') && !remoteData.includes('data/starred.ndjson'),

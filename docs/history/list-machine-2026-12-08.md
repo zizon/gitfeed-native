@@ -128,7 +128,8 @@ instance ran last:
   visible one);
 - both run the same reveal, so both fight over one `current`.
 
-`docs/list-state.md` says "a surface" but every invariant is written for one.
+`docs/history/list-state-2026-11-13.md` says "a surface" but every invariant is
+written for one.
 **Smallest fix:** make `hold` a count keyed by surface, and refuse the decisions
 this instance does not own (close only when the block is in this instance's own
 rendered band; trim only from the painted instance). The honest alternative, if

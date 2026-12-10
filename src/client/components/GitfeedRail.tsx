@@ -243,7 +243,7 @@ export function GitfeedRail({ controller, t, useReader, useTabInfo }: GitfeedRai
         moreRef={moreRef}
       />
       {state.loadError
-        ? <div className="gf-banner">{t('status.banner', { error: state.loadError })}</div>
+        ? <div className="gf-banner">{state.loadError}</div>
         : null}
       {state.status === 'error' && !state.items.length
         ? <ErrorState state={state} controller={controller} t={t} />

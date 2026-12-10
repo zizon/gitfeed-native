@@ -262,7 +262,6 @@ function PageToolbar({ state, controller, t, searchRef, prefsRef, prefsOpen, onP
       </div>
       <FilterTabs filter={state.filter} controller={controller} t={t} />
       <SearchBox controller={controller} t={t} value={state.query} inputRef={searchRef} />
-      <div className="gf-spacer" />
       <GitStatus state={state} t={t} />
       <div className="gf-actions">
         <div className="gf-prefs-wrap" ref={prefsRef}>
@@ -387,7 +386,7 @@ export function GitfeedPage({ controller, t, useReader }: GitfeedPageProps) {
         syncTip={syncTip}
       />
       {state.loadError
-        ? <div className="gf-banner">{t('status.banner', { error: state.loadError })}</div>
+        ? <div className="gf-banner">{state.loadError}</div>
         : null}
       <PageBody
         state={state}

@@ -92,7 +92,8 @@ export const LIST = `
 .gf-fade {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 340ms ease;
+  /* The host's slow duration; the removal timer (FADE_MS) still outlasts it. */
+  transition: opacity var(--ds-transition-duration-slow, 300ms) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
 }
 
 .gf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -113,6 +114,19 @@ export const LIST = `
   padding: 4px 12px 4px 0;
   cursor: pointer;
   user-select: none;
+}
+/* A hairline at the row's foot, on the text axis. Three lines per row with
+   nothing between them read as one block from the top of the list to its end;
+   the rule is drawn rather than bordered so the fixed 66px height the list
+   computes its offsets from does not change. */
+.gf-row::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--dsw-alias-border-l1);
 }
 /* The row's target: title, meta and digest, with the star beside it. The lines
    start at the row's own 4px inset — where the star's 20px box starts — so the
@@ -138,7 +152,7 @@ export const LIST = `
 .gf-row.active { background: var(--dsw-alias-interactive-bg-active); }
 /* A row that landed while the reader was open fades in where it belongs
    instead of appearing as a hard cut in the middle of a scroll. */
-.gf-row.gf-row-in { animation: gf-row-in 260ms ease-out both; }
+.gf-row.gf-row-in { animation: gf-row-in var(--ds-transition-duration, 200ms) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1)) both; }
 @keyframes gf-row-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
@@ -147,6 +161,9 @@ export const LIST = `
   .gf-row.gf-row-in { animation: none; }
   /* The section still leaves, it just does not fade on the way out. */
   .gf-fade { transition: none; }
+  /* The one spinner the reader draws stops turning; the state it carries is
+     still the dot's. */
+  .gf-iconbtn.spin svg { animation: none; }
   /* The fold happens, it just lands at once. */
   .gf-railpane,
   .gf-railpane.fading .gf-railclip,
@@ -155,7 +172,9 @@ export const LIST = `
   .gf-spine { transition: none; animation: none; }
 }
 @media (hover: hover) {
-  .gf-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  /* The open row keeps its own fill under the pointer; the hover fill is the
+     lighter of the two, so matching both made the selection look lost. */
+  .gf-row:hover:not(.active) { background: var(--dsw-alias-interactive-bg-hover); }
 }
 /* The title stops where the star's box begins; the age and the digest below it
    run to the row's own edge, so the star sits on the same vertical line as
@@ -188,7 +207,6 @@ export const LIST = `
    sized to the title line rather than to the 24px small control it is. */
 .gf-row:hover .gf-row-actions,
 .gf-row.active .gf-row-actions,
-.gf-row:focus-within .gf-row-actions,
 .gf-row-actions.on { visibility: visible; }
 @media (hover: none) {
   .gf-row-actions { visibility: visible; }
@@ -203,9 +221,9 @@ export const LIST = `
   min-width: 0;
   /* The line it holds, empty or not: the digest is one line of the row's
      shape, and the list's row height counts it. */
-  height: 17px;
+  height: 18px;
   font-size: 12px;
-  line-height: 17px;
+  line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -226,18 +244,10 @@ export const LIST = `
   line-height: 20px;
 }
 .gf-placeholder.compact { padding: 40px 16px; justify-content: flex-start; }
-.gf-placeholder-glyph { color: var(--dsw-alias-label-caption); margin-bottom: 4px; display: inline-flex; }
+.gf-placeholder-glyph { color: var(--dsw-alias-label-tertiary); margin-bottom: 4px; display: inline-flex; }
 .gf-placeholder-title { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 .gf-placeholder-hint { margin: 0; max-width: 52ch; color: var(--dsw-alias-label-tertiary); }
 .gf-placeholder-hint.error { color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
-.gf-placeholder-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dsw-alias-link);
-  font-size: 13px;
-  line-height: 20px;
-}
 
 .gf-banner {
   flex: none;
@@ -255,10 +265,30 @@ export const LIST = `
 .gf-article {
   position: relative;
   display: block;
-  padding: 2px 0 10px;
+  /* A piece is set into the list's text box, not laid over it: the block takes
+     the rows' own 12px gutters, and its left edge carries a rule, so an open
+     article reads as something nested in the list rather than as another row of
+     it. Rows keep the axis they had; the piece starts its own one step in. */
+  margin: 0 12px;
+  /* No bottom padding: at its end the bar is clamped to this box's bottom, and
+     the piece should close on it rather than leave a stub of rule under itself. */
+  padding: 2px 0 0;
   border-top: 0.5px solid var(--dsw-alias-border-l1);
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
+}
+/* The piece's rule, drawn rather than bordered: inset at both ends and rounded,
+   so it is a bracket around the piece instead of a table cell edge that meets
+   the block's own hairlines at right angles. */
+.gf-article::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-border-l2);
 }
 /* One bar, drawn once. It spans the row's width like the block it belongs to,
    and it follows the reader: pinned to the top of the scroll while the piece is
@@ -271,7 +301,8 @@ export const LIST = `
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 20px;
+  /* The bar and the words under it share one axis, inside the piece's rule. */
+  padding: 5px 12px 5px 14px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
   background: var(--dsw-alias-bg-layer-1);
 }
@@ -279,15 +310,35 @@ export const LIST = `
   /* The bar's own row, up from the scrollport's bottom edge. */
   top: calc(var(--gf-view-h, 100vh) - var(--gf-art-bar, 41px));
 }
+/* The piece's name and where it came from, on one chrome line: the title takes
+   the space it needs and the source gives way to it. */
 .gf-article-meta {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.gf-article-title {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* Chrome, not a headline: an unread row's title is 13px at weight 500 on the
+     primary label, and this line wearing the same weight made the bar read as
+     another row. It sits a step darker than the source beside it, no louder. */
+  color: var(--dsw-alias-label-secondary);
+}
+.gf-article-source {
+  flex: 0 0 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
 }
 .gf-article-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 /* An anchor that reads as the shared small ghost button. */
@@ -309,20 +360,11 @@ export const LIST = `
   .gf-article-open:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 /* The bar's own row is kept at the end of the body: when the bar moves to the
-   foot it rests under the last line rather than over it. */
-.gf-article-content { padding: 14px 20px calc(10px + var(--gf-art-bar, 41px)); }
-/* A line's length, not the column's width, is what the text is read at: the
-   article takes the rows' width, and what is left over becomes its margin. */
-.gf-article-measure { max-width: 760px; margin-inline: auto; }
-.gf-article h1 { margin: 0 0 14px; font-size: 20px; line-height: 28px; font-weight: 600; }
-/* The bar closes the piece the way it opened it: the same row, at the other
-   end, so star and mark are in reach after the last line instead of a scroll
-   back up to the top. */
-.gf-article h1 a { color: inherit; text-decoration: none; }
-@media (hover: hover) {
-  .gf-article h1 a:hover { text-decoration: underline; }
-}
-.gf-article-body { font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
+   foot it rests under the last line rather than over it. The padding is the
+   bar's, so the words and their chrome share one axis inside the piece, while
+   the piece itself sits one step in from the rows. */
+.gf-article-content { padding: 12px 12px calc(10px + var(--gf-art-bar, 41px)) 14px; }
+.gf-article-body { font: var(--dsw-font-markdown-base); overflow-wrap: anywhere; }
 .gf-article-body p { margin: 0 0 1em; }
 .gf-article-body a { color: var(--dsw-alias-link); }
 .gf-article-body img, .gf-article-body video { max-width: 100%; height: auto; border-radius: var(--dsw-radius-md); }
@@ -334,14 +376,14 @@ export const LIST = `
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
-  font-size: 12px;
-  line-height: 20px;
+  font: var(--dsw-font-markdown-code-block);
 }
-.gf-article-body code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+.gf-article-body code { font: var(--dsw-font-markdown-code); }
+.gf-article-body pre code { font: inherit; }
 .gf-article-body blockquote {
   margin: 0 0 1em;
   padding-left: 12px;
-  border-left: 2px solid var(--dsw-alias-border-l2);
+  border-left: 2px solid var(--dsw-alias-label-caption);
   color: var(--dsw-alias-label-secondary);
 }
 .gf-article-body table { max-width: 100%; border-collapse: collapse; }
@@ -351,7 +393,7 @@ export const LIST = `
 
 /* Floating surfaces near a scroll edge: the shared floating fill plus panel
    elevation, with the stroke carried by the elevation inside the shadow. */
-.gf-markfloat, .gf-readfloat {
+.gf-markfloat {
   position: absolute;
   left: 50%;
   bottom: 14px;
@@ -368,12 +410,15 @@ export const LIST = `
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   box-shadow: var(--dsw-elevation-panel);
   transform: translateX(-50%);
-  transition: opacity var(--ds-transition-duration-fast) ease;
+  transition: opacity var(--ds-transition-duration-fast, 100ms) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
 }
 .gf-markfloat.off { opacity: .55; }
+/* The bar owns the foot of the scroll while a piece's end is in view: the
+   capsule steps over it instead of painting on top of it. */
+.gf-listpane[data-article-end] .gf-markfloat { bottom: calc(var(--gf-art-bar, 41px) + 14px); }
 /* The bar's action keeps the capsule's own padding and radius, because the
    shared Button would otherwise draw its 28px rounded rectangle inside it. */
-.gf-markfloat .gf-markfloat-main, .gf-readfloat .gf-markfloat-main {
+.gf-markfloat .gf-markfloat-main {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -390,7 +435,6 @@ export const LIST = `
   line-height: 20px;
 }
 .gf-markfloat-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gf-nextbtn { cursor: pointer; }
 .gf-markfloat-count {
   flex: none;
   padding-inline-end: 6px;
@@ -400,11 +444,9 @@ export const LIST = `
   font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) {
-  .gf-markfloat .gf-markfloat-main:hover:not(:disabled),
-  .gf-readfloat .gf-markfloat-main:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+  .gf-markfloat .gf-markfloat-main:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
-.gf-railpage { }
 .gf-rail-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 8px 4px; }
 /* The ⋯ and its panel: the wrapper is the anchor the outside-click test knows,
    so pressing the button is a toggle rather than a press outside the panel. */
@@ -425,7 +467,6 @@ export const LIST = `
   font-variant-numeric: tabular-nums;
 }
 .gf-refresh-state.running { color: var(--dsw-alias-state-business-primary); }
-.gf-refresh-state.running > svg { animation: gf-spin 1.1s linear infinite; }
 .gf-refresh-state.warn { color: var(--dsw-alias-state-warn-primary); }
 .gf-feed-trigger {
   flex: 1 1 auto;
@@ -497,6 +538,14 @@ export const LIST = `
 .gf-prefrow-label { flex: 1; min-width: 0; }
 .gf-prefgroup { padding: 6px 8px 4px; }
 .gf-prefgroup-label { padding: 2px 0 6px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 15px; font-weight: 500; }
+.gf-prefhint {
+  margin-top: 2px;
+  padding: 8px 8px 4px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
 .gf-menubtn {
   justify-content: flex-start;
   width: 100%;
@@ -529,6 +578,8 @@ export const LIST = `
 @media (max-width: 760px) {
   .gf-toolbar { padding: 8px 10px; }
   .gf-brand-name { font-size: 18px; }
-  .gf-feedrail { flex-basis: 180px; }
+  /* One width drives the pane, the clip and the rail's inner column; setting
+     only the inner basis left a 40px band of sidebar fill inside the pane. */
+  .gf-railpane { --gf-rail: 180px; }
 }
 `

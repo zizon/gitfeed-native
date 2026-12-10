@@ -47,6 +47,13 @@ interface Claim {
   on: boolean
 }
 
+/** A fold's state, with the claim that won each field and the time it carried. */
+export interface MarkFold {
+  state: MarkState
+  /** `${field}\0${id}` to the winning claim, whose `at` is the event's own. */
+  claims: ReadonlyMap<string, { at: string | null; on: boolean }>
+}
+
 /**
  * Fold one source's lines into a pair of sets.
  *
@@ -112,12 +119,12 @@ function laterThan(left: Claim, right: Claim): boolean {
  * @param sources - the lines and whether each is a pre-merge file.
  * @returns the read and starred sets.
  */
-function foldSources(sources: Array<{ rows: readonly unknown[]; legacy: MarkField | null }>): MarkState {
+function foldSources(sources: Array<{ rows: readonly unknown[]; legacy: MarkField | null }>): MarkFold {
   const state: MarkState = { read: new Set<string>(), starred: new Set<string>(), known: new Set<string>() }
   const seen = new Map<string, Claim>()
   const next = { seq: 0 }
   for (const source of sources) foldInto(state, seen, source.rows, source.legacy, next)
-  return state
+  return { state: state, claims: seen }
 }
 
 /**
@@ -126,6 +133,15 @@ function foldSources(sources: Array<{ rows: readonly unknown[]; legacy: MarkFiel
  * @returns the read and starred sets.
  */
 export function foldMarks(rows: readonly unknown[]): MarkState {
+  return foldSources([{ rows: rows, legacy: null }]).state
+}
+
+/**
+ * The state one merged log describes, with each field's winning time.
+ * @param rows - the lines.
+ * @returns the sets and the claims behind them.
+ */
+export function foldMarksWithTimes(rows: readonly unknown[]): MarkFold {
   return foldSources([{ rows: rows, legacy: null }])
 }
 
@@ -137,6 +153,15 @@ export function foldMarks(rows: readonly unknown[]): MarkState {
  * @returns the read and starred sets.
  */
 export async function readMarks(paths: MarkPaths): Promise<MarkState> {
+  return (await readMarksWithTimes(paths)).state
+}
+
+/**
+ * The state a root's files describe, with the event time behind each field.
+ * @param paths - the three files.
+ * @returns the sets and the claims behind them.
+ */
+export async function readMarksWithTimes(paths: MarkPaths): Promise<MarkFold> {
   const legacyRead = await readNdjson<unknown>(paths.read)
   const legacyStarred = await readNdjson<unknown>(paths.starred)
   const merged = await readNdjson<unknown>(paths.marks)
@@ -145,6 +170,59 @@ export async function readMarks(paths: MarkPaths): Promise<MarkState> {
     { rows: legacyStarred, legacy: 'starred' },
     { rows: merged, legacy: null },
   ])
+}
+
+/**
+ * The lines a fold writes back: one per field it knows, carrying the winning
+ * event's own time.
+ *
+ * A line names the field it moves (the log's own shape), so two fields that
+ * moved at different times keep those times. Stamping the lines with the time
+ * of the rewrite would turn a compaction into an event of its own: a read
+ * folded at `t` would then beat an unmark `t + 1` written on another machine
+ * and not yet pulled, which is the resurrection the log exists to prevent.
+ * @param fold - the state and the claims behind it.
+ * @returns the lines, sorted by id and field.
+ */
+function linesOfFold(fold: MarkFold): Array<Record<string, unknown>> {
+  const lines: Array<Record<string, unknown>> = []
+  for (const id of Array.from(fold.state.known).sort()) {
+    const read = fold.claims.get(`read\u0000${id}`)
+    const starred = fold.claims.get(`starred\u0000${id}`)
+    // Two fields that last moved at the same time were one act as far as the
+    // log can tell, and one line says it in half the space.
+    if (read !== undefined && starred !== undefined && read.at === starred.at) {
+      const line: Record<string, unknown> = { id: id, read: read.on, starred: starred.on }
+      if (read.at !== null) line.at = read.at
+      lines.push(line)
+      continue
+    }
+    for (const field of MARK_FIELDS) {
+      const claim = fold.claims.get(`${field}\u0000${id}`)
+      if (claim === undefined) continue
+      const line: Record<string, unknown> = { id: id }
+      line[field] = claim.on
+      // A legacy line never carried a time; it folds as the oldest, and it has
+      // to keep doing so after it is written here.
+      if (claim.at !== null) line.at = claim.at
+      lines.push(line)
+    }
+  }
+  return lines
+}
+
+/** The two fields, in the order a compacted file names them. */
+const MARK_FIELDS: readonly MarkField[] = ['read', 'starred']
+
+/**
+ * Write a fold as the merged log, replacing whatever the file held. The
+ * migration uses this: the state it moved is described with the times the lines
+ * already had.
+ * @param file - the merged log.
+ * @param fold - the state and the claims behind it.
+ */
+export async function writeFold(file: string, fold: MarkFold): Promise<void> {
+  await writeNdjson(file, linesOfFold(fold))
 }
 
 /**
@@ -180,35 +258,23 @@ export async function appendMarks(
 }
 
 /**
- * Rewrite a log as one winning line per id, naming both fields.
+ * Rewrite a log as the lines its fold would have written: one per field, each
+ * carrying the winning event's own time.
  *
  * Safe under `merge=union` precisely because nothing is dropped: every id keeps
- * a line, the line says what it is *not* as well as what it is, and a stale line
- * merged in beside it loses on time rather than coming back.
+ * a line for each field it moved, the line says what it is *not* as well as what
+ * it is, and a stale line merged in beside it loses on time rather than coming
+ * back. The times are the events', not the rewrite's: see {@link linesOfFold}.
  * @param file - the merged log.
  * @returns how many lines the rewrite removed.
  */
 export async function compactMarks(file: string): Promise<number> {
   const rows = await readNdjson<unknown>(file)
   if (rows.length === 0) return 0
-  const state = foldMarks(rows)
-  const at = new Date().toISOString()
-  const kept = Array.from(state.known).sort().map(function (id) {
-    return { id: id, read: state.read.has(id), starred: state.starred.has(id), at: at }
-  })
-  if (kept.length === rows.length) return 0
+  const kept = linesOfFold(foldMarksWithTimes(rows))
+  // A log already down to one line per field is the smallest faithful form;
+  // rewriting it would only grow the file.
+  if (kept.length >= rows.length) return 0
   await updateNdjson(file, function () { return kept })
   return rows.length - kept.length
-}
-
-/**
- * Write a state as one line per id, replacing whatever the file held.
- * @param file - the merged log.
- * @param state - the state to write.
- * @param at - the timestamp the lines carry.
- */
-export async function writeMarks(file: string, state: MarkState, at: string): Promise<void> {
-  await writeNdjson(file, Array.from(state.known).sort().map(function (id) {
-    return { id: id, read: state.read.has(id), starred: state.starred.has(id), at: at }
-  }))
 }

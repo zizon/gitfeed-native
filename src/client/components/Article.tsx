@@ -10,7 +10,7 @@ import {
   ImageLightbox,
   useClipboardCopy,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ArticleProps, ClientState, Controller } from '../types.js'
+import type { ClientState, Controller, SurfaceProps } from '../types.js'
 import type { Translate } from '../locales.js'
 import type { Feed } from '../../shared/types.js'
 import { folderNames } from '../derive.js'
@@ -41,16 +41,17 @@ function CopyLinkButton({ href, t }: { href: string; t: Translate }) {
 /**
  * The article's bar: where it came from, its actions, and where to read it in
  * the original. The source is named beside these, which is why a source can be
- * moved from here while the article is open. The block spans the row's width, so
- * the bar does too: the reading measure is the text's, not the chrome's. The
- * same bar frames the piece at both ends.
+ * moved from here while the article is open. The block spans the rows' width, so
+ * the bar does too, and both start on the rows' text axis. The same bar frames
+ * the piece at both ends.
  * @param props - the snapshot, its commands, the frame class, and the words.
  */
-function ArticleBar({ className, state, controller, t, meta, feed, host, starred, unread }: {
+function ArticleBar({ className, state, controller, t, title, meta, feed, host, starred, unread }: {
   className: string
   state: ClientState
   controller: Controller
   t: Translate
+  title: string
   meta: string
   feed: Feed | null | undefined
   host: string | null
@@ -59,7 +60,14 @@ function ArticleBar({ className, state, controller, t, meta, feed, host, starred
 }) {
   return (
     <div className={className}>
-      <div className="gf-article-meta">{meta}</div>
+      {/* The piece names itself here rather than in a headline under the bar:
+          the row above already carries the title as the list's entry, and a
+          second, larger copy of it was one line of the same words twice. The
+          bar keeps it in reach when the row has been scrolled away. */}
+      <div className="gf-article-meta">
+        {title ? <span className="gf-article-title">{title}</span> : null}
+        <span className="gf-article-source">{meta}</span>
+      </div>
       <div className="gf-article-actions">
         {/* The source is named in the metadata line right beside this, so the
             article is where a source is moved while it is being read. */}
@@ -162,7 +170,7 @@ function ArticleBody({ html, t, onImage }: {
   )
 }
 
-export function Article({ state, controller, t }: ArticleProps) {
+export function Article({ state, controller, t, rowInView }: SurfaceProps & { rowInView?: boolean }) {
   const item = state.byId.get(state.current || '')
   const itemSummary = item ? item.summary : ''
   /** The body image the reader opened, held by address so the article can change under it. */
@@ -213,6 +221,7 @@ export function Article({ state, controller, t }: ArticleProps) {
         state={state}
         controller={controller}
         t={t}
+        title={rowInView ? '' : (item.title || t('article.untitled'))}
         meta={meta.join(' · ')}
         feed={feed}
         host={host}
@@ -220,18 +229,12 @@ export function Article({ state, controller, t }: ArticleProps) {
         unread={unread}
       />
       {/* The list's scroller is the article's scroller: the body is laid out in
-          the flow, so reading runs on past it into the rows below. The block is
-          as wide as the rows, but a line is read by its length, so the text
-          keeps a measure and that width stays its margin. */}
+          the flow, so reading runs on past it into the rows below. It is as wide
+          as the rows and starts on their axis: a piece is a block in the list,
+          not a column beside it, so it uses the width the reader gave the list.
+          The title is in the bar, which is why the body opens on its text. */}
       <div className="gf-article-content">
-        <div className="gf-article-measure">
-          <h1>
-            {host
-              ? <a href={host} target="_blank" rel="noopener noreferrer">{item.title || t('article.untitled')}</a>
-              : (item.title || '(untitled)')}
-          </h1>
-          <ArticleBody html={html} t={t} onImage={openImage} />
-        </div>
+        <ArticleBody html={html} t={t} onImage={openImage} />
       </div>
       {zoom
         ? (

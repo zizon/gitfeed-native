@@ -14,96 +14,9 @@ import { pathToFileURL } from 'node:url'
 import { domModules, esbuildBin, finish, ok, repoRoot, skip } from './harness.mjs'
 
 const esbuild = esbuildBin()
+const { primitivesStub } = await import('./dom-stub.mjs')
 const dom = domModules()
 
-/** The shared atoms the page and its panes import, as renderable stand-ins. */
-function primitivesStub() {
-  const glyphs = {
-    IconSearchOutlineRegular: 'search',
-    IconCheckOutlineRegular: 'check',
-    IconCloseOutlineRegular: 'close',
-    IconChevronRightOutlineRegular: 'right',
-    IconChevronLeftOutlineRegular: 'left',
-    IconChevronDownOutlineRegular: 'down',
-    IconPlusOutlineRegular: 'plus',
-    IconRefreshOutlineRegular: 'refresh',
-    IconDownloadOutlineRegular: 'download',
-    IconEllipsisOutlineRegular: 'ellipsis',
-    IconWarningOutlineRegular: 'warning',
-    IconRightUpOutlineRegular: 'up',
-    IconBranchOutlineRegular: 'branch',
-    IconSlidersTwoOutlineRegular: 'sliders',
-    IconPanelLeftOutlineRegular: 'panel',
-    IconUploadOutlineRegular: 'upload',
-    IconCopyOutlineRegular: 'copy',
-  }
-  return [
-    "import * as React from 'react'",
-    "import { createPortal } from 'react-dom'",
-    'const button = (props) => React.createElement(\'button\', {',
-    "  type: props.type || 'button', className: props.className, disabled: props.disabled,",
-    "  title: props.title, 'aria-label': props['aria-label'], 'aria-pressed': props['aria-pressed'],",
-    "  'aria-haspopup': props['aria-haspopup'], 'aria-expanded': props['aria-expanded'], onClick: props.onClick,",
-    '}, props.children)',
-    'export const Button = button',
-    'export const MenuItemButton = button',
-    'export const Pill = button',
-    'export const Input = React.forwardRef((props, ref) => React.createElement(\'input\', {',
-    '  ref: ref, className: props.className, type: props.type, value: props.value,',
-    '  placeholder: props.placeholder, onChange: props.onChange, disabled: props.disabled,',
-    "  'aria-label': props['aria-label'], autoComplete: props.autoComplete,",
-    '}))',
-    'export const Switch = (props) => React.createElement(\'input\', {',
-    "  type: 'checkbox', checked: !!props.checked, disabled: props.disabled,",
-    "  'aria-label': props.label, onChange: (event) => props.onChange && props.onChange(event.target.checked),",
-    '})',
-    'export const Menu = (props) => (props.open',
-    "  ? React.createElement('div', { className: props.className }, props.children)",
-    '  : (props.anchor || null))',
-    'export const MenuSurface = (props) => React.createElement(\'div\', {',
-    "  ref: props.ref, className: props.className, role: props.role, 'aria-modal': props['aria-modal'],",
-    "  'aria-label': props['aria-label'],",
-    '}, props.children)',
-    'export const Tooltip = (props) => React.createElement(React.Fragment, null, props.children)',
-    'export const Toast = () => null',
-    'export const Modal = (props) => props.open',
-    "  ? React.createElement('div', { className: props.className, role: 'dialog' }, props.children, props.footer)",
-    '  : null',
-    "export function fileSizeText(bytes) { return bytes + 'B' }",
-    'export const ImageLightbox = (props) => createPortal(',
-    "  React.createElement('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': props.labels.dialog },",
-    "    React.createElement('img', { src: props.src, alt: props.alt }),",
-    "    React.createElement('button', { type: 'button', 'aria-label': props.labels.close, onClick: props.onClose })),",
-    '  document.body)',
-    'export const SegmentedTabs = (props) => React.createElement(\'div\', {',
-    "  role: 'tablist', 'aria-label': props.label,",
-    '}, props.items.map((item) => React.createElement(\'button\', {',
-    "  key: item.value, type: 'button', role: 'tab', id: item.id,",
-    "  'aria-selected': item.value === props.value, 'aria-controls': item.panelId,",
-    '  onClick: () => props.onChange(item.value),',
-    '}, item.label)))',
-    "export const StateDot = (props) => React.createElement('span', { 'data-state': props.state })",
-    'export const DisclosureRow = (props) => React.createElement(\'div\', { className: props.className },',
-    "  React.createElement('div', null, React.createElement('div', {",
-    "    'data-disclosure-row': '', role: props.expandOnRowClick ? 'button' : undefined,",
-    "    'aria-expanded': props.expandOnRowClick ? props.open : undefined,",
-    '    onClick: props.expandOnRowClick ? props.onToggle : undefined,',
-    "  }, React.createElement('span', { className: props.titleClassName }, props.title)), props.headerAccessory),",
-    '  props.open ? props.children : null)',
-    'export function useClipboardCopy(text) {',
-    '  const [copied, setCopied] = React.useState(false)',
-    '  return { copied, onCopy: () => { globalThis.__gitfeedCopied = text; setCopied(true) } }',
-    '}',
-    'export function focusWithoutRing(element) { if (element && element.focus) element.focus() }',
-    // The page asks whether a dialog owns the keyboard; the lane drives it.
-    "export const modalSelector = '[role=\"dialog\"][aria-modal=\"true\"], [data-menu-popup], [role=\"menu\"]'",
-    'export function isBehindModal() { return globalThis.__gitfeedBehindModal === true }',
-    ...Object.entries(glyphs).map(([name, key]) => (
-      `export const ${name} = () => React.createElement('svg', { 'data-glyph': ${JSON.stringify(key)} })`
-    )),
-    '',
-  ].join('\n')
-}
 
 if (esbuild === undefined || dom === null) {
   skip('the page hides its source list', 'no react-dom and jsdom to render the page with')
@@ -552,6 +465,19 @@ if (esbuild === undefined || dom === null) {
     ok(globalThis.__gitfeedCopied === link, 'pressing it copies the article address', globalThis.__gitfeedCopied)
     ok(container.querySelector('.gf-article-actions button[aria-label="action.copied"]') !== null,
       'and the control says so while it holds')
+
+    // The load error is a banner under the bar, not a toast: a stream that failed
+    // after the rows landed keeps the fact on screen until a frame clears it.
+    // The state it borrows is put back, because the stand-in controller reads it.
+    const withArticle = state
+    state = Object.assign({}, base, { loadError: 'gitfeed: no feeds.json' })
+    await render()
+    const banner = container.querySelector('.gf-banner')
+    ok(banner !== null && banner.textContent.includes('gitfeed: no feeds.json'),
+      'a load error after the rows landed is drawn as a banner, not only a toast', banner && banner.textContent)
+    state = Object.assign({}, withArticle, { loadError: null })
+    await render()
+    ok(container.querySelector('.gf-banner') === null, 'and a cleared load error takes the banner with it')
 
     await act(async function () { root.unmount() })
 

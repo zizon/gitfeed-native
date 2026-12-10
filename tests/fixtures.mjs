@@ -3,10 +3,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { itemMonth } from '../lib/host/store.js'
 
-/** The shard a dated item belongs in, the way the fetcher names them. */
+/** The shard a dated item belongs in, as the fetcher itself names them. */
 export function shardOf(isoDate) {
-  return isoDate.slice(0, 7)
+  return itemMonth(isoDate)
 }
 
 /**

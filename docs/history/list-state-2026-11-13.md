@@ -176,7 +176,7 @@ without the reader's act fixes this symptom too.
 
 A point-in-time review of this machinery — the state it keeps in four homes,
 what it gets wrong, and the order to cut it along — is in
-[`history/list-machine-2026-12-08.md`](history/list-machine-2026-12-08.md).
+[`list-machine-2026-12-08.md`](list-machine-2026-12-08.md).
 
 ## Checks
 

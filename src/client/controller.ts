@@ -1,7 +1,7 @@
 /**
  * The reader's command surface: what the reader is looking at, the derivations
  * over it, and the commands a surface calls. The requests themselves live in
- * rec.transport.ts; this file owns the published state both halves read.
+ * transport.ts; this file owns the published state both halves read.
  *
  * The state has two halves — the archive and repository facts a load brings in,
  * and what the reader is looking at — published as one snapshot. Every write
@@ -21,6 +21,7 @@ import {
 } from './derive.js'
 import type { KeptReason, ReaderView } from './derive.js'
 import { RAIL_MAX, RAIL_MIN } from './constants.js'
+import { createPrefsCommands } from './prefs-commands.js'
 import { messageOf } from '../shared/errors.js'
 import type { Prefs, PrefsStore } from './prefs.js'
 import { createTransport } from './transport.js'
@@ -237,16 +238,11 @@ function apiOf(rec: ControllerRecord): Controller {
     setFilter: function (filter) { setFilter(rec, filter) },
     setQuery: function (query) { setQuery(rec, query) },
   }
-  const prefs: Controller['prefs'] = {
-    setGroupBy: function (value) { setGroupBy(rec, value) },
-    setHideEmpty: function (value) { setHideEmpty(rec, value) },
-    setMarkOnScroll: function (value) { setMarkOnScroll(rec, value) },
-    setShowDigest: function (value) { setShowDigest(rec, value) },
-    setInterestOrder: function (value) { setInterestOrder(rec, value) },
-    setFolderOpen: function (name, open) { setFolderOpen(rec, name, open) },
-    setRailWidth: function (width) { setRailWidth(rec, width) },
-    setRailHidden: function (hidden) { setRailHidden(rec, hidden) },
-  }
+  const prefs = createPrefsCommands({
+    update: function (mutate) { rec.prefs.update(mutate) },
+    snapshot: function () { return rec.prefs.getSnapshot() },
+    publish: function (ui) { setUi(rec, ui) },
+  })
   const feeds: Controller['feeds'] = {
     addFeed: function (url, folder) { return rec.transport.addFeed(url, folder) },
     importOpml: function (opml, replace) { return rec.transport.importOpml(opml, replace) },
@@ -281,15 +277,8 @@ function apiOf(rec: ControllerRecord): Controller {
 // Persisted JSON crosses a file boundary, so the grouping is re-validated on
 // the way in instead of trusted from the snapshot's type.
 // Likewise for a panel that had no preference when the snapshot was written:
-// a stored value that is not a boolean means the rec.reader never hid it.
+// a stored value that is not a boolean means the reader never hid it.
 
-/** The last explicit scope mark, so a too-wide action can be taken back. */
-/**
-   * Which query the Host is answering, and how to cancel it. Only the newest
-   * answer may be applied, and the query it replaced is told to stop: the
-   * Host's index build is the expensive part, and nobody is waiting for it.
-   */
-/** Rows whose body is being read, so an article opening twice reads it once. */
 function get(rec: ControllerRecord): ClientState {
   return rec.reader.getSnapshot()
 }
@@ -312,7 +301,7 @@ function setData(rec: ControllerRecord, patch: Partial<ReaderData>): void {
   commit(rec, patch, null)
 }
 
-/** Publish a change the rec.reader made to what it is looking at. */
+/** Publish a change the reader made to what it is looking at. */
 function setUi(rec: ControllerRecord, patch: Partial<ReaderUi>): void {
   commit(rec, null, patch)
 }
@@ -356,7 +345,7 @@ function keptOf(rec: ControllerRecord): ReadonlyMap<string, KeptReason> {
   return kept
 }
 
-/** The list's inputs, gathered from the snapshot the rec.reader publishes. */
+/** The list's inputs, gathered from the snapshot the reader publishes. */
 function view(rec: ControllerRecord): ReaderView {
   return {
     items: rec.data.items,
@@ -393,7 +382,7 @@ function getList(rec: ControllerRecord): Item[] {
 
 /**
    * Ask the Host for the rows the query matches. The bodies are the Host's:
-   * the rec.reader carries what the list draws, not what it searches.
+   * the reader carries what the list draws, not what it searches.
    * @param needle - the trimmed query.
    */
 function searchFor(rec: ControllerRecord, needle: string): void {
@@ -408,7 +397,7 @@ function searchFor(rec: ControllerRecord, needle: string): void {
     setUi(rec, { searchIds: { query: needle, ids: new Set(ids) } })
     bumpList(rec)
   }).catch(function (err: unknown) {
-    // A cancelled query says nothing: the rec.reader already moved on.
+    // A cancelled query says nothing: the reader already moved on.
     if (seq !== rec.searchSeq || controller.signal.aborted) return
     toast(rec, rec.t('toast.failed', { error: messageOf(err) }), true)
     setUi(rec, { searchIds: { query: needle, ids: new Set<string>() } })
@@ -452,7 +441,7 @@ function groupKeyOf(rec: ControllerRecord, item: Item): string {
    * @param [keepList] keep the affected rows in the list until the scope
    * changes. Implicit marks (opening an article, scrolling past a row) keep
    * them so nothing moves under the pointer; an explicit "mark these read"
-   * command drops them, because that is the feedback the rec.reader asked for.
+   * command drops them, because that is the feedback the reader asked for.
    */
 function mark(rec: ControllerRecord, ids: string[], value: boolean, keepList?: boolean): Promise<void> {
   const clean = (Array.isArray(ids) ? ids : []).filter(function (id) {
@@ -463,7 +452,7 @@ function mark(rec: ControllerRecord, ids: string[], value: boolean, keepList?: b
   // the mark and holds those rows until the scope changes.
   const shown = keepList && value ? new Set(getList(rec).map(function (item) { return item.id })) : null
   const request = rec.transport.mark(clean, value, shown)
-  // The transport already reconnected and told the rec.reader what failed; most
+  // The transport already reconnected and told the reader what failed; most
   // callers are event handlers that never look at this promise.
   request.catch(function () { /* reported by the transport */ })
   return request
@@ -471,7 +460,7 @@ function mark(rec: ControllerRecord, ids: string[], value: boolean, keepList?: b
 
 /**
    * Forget the rows that were kept only so the current list would stay put, and
-   * let the arrivals that were waiting for the rec.reader to move land with them.
+   * let the arrivals that were waiting for the reader to move land with them.
    */
 function clearSticky(rec: ControllerRecord): void {
   rec.transport.clearSticky()
@@ -479,9 +468,22 @@ function clearSticky(rec: ControllerRecord): void {
 }
 
 /**
+ * A scope change ends the reading context: the rows kept only to hold the list
+ * still go, waiting arrivals land, and a piece that is no longer part of the
+ * list closes instead of hanging off a row the new scope does not hold. A
+ * rebuild of the same scope never comes through here, which is what keeps an
+ * open piece across a refresh.
+ * @param rec - the controller's record.
+ */
+function scopeChanged(rec: ControllerRecord): void {
+  clearSticky(rec)
+  closeArticle(rec)
+}
+
+/**
    * Let a refresh's held arrivals land, rebuilding the list when that adds
    * rows. The list calls this once the viewport is back at the top, where new
-   * rows are what the rec.reader expects to find.
+   * rows are what the reader expects to find.
    */
 function releaseHeld(rec: ControllerRecord): boolean {
   if (!rec.transport.releaseHeld()) return false
@@ -511,7 +513,7 @@ function setHold(rec: ControllerRecord, surface: string, value: boolean): void {
   else rec.hold.delete(surface)
 }
 
-/** How many rows a refresh is holding back until the rec.reader asks for them. */
+/** How many rows a refresh is holding back until the reader asks for them. */
 function heldCount(rec: ControllerRecord): number {
   return rec.transport.held.size
 }
@@ -561,7 +563,7 @@ function bumpList(rec: ControllerRecord) {
 /**
    * Read the body of a row the wire only carried a digest of. The list draws a
    * digest and the text filter is the Host's, so the one body worth reading is
-   * the one the rec.reader is about to read.
+   * the one the reader is about to read.
    * @param id - the row the article is opening.
    */
 function ensureBody(rec: ControllerRecord, id: string): void {
@@ -598,7 +600,7 @@ function ensureBody(rec: ControllerRecord, id: string): void {
    */
 
 /**
-   * Tell the Host which rows the rec.reader is actually reading. Opening a row and
+   * Tell the Host which rows the reader is actually reading. Opening a row and
    * starring one are the two signals the source order is built from; a read
    * mark is not one, because scrolling and bulk marking saturate it.
    * @param kind - `open` for a selected row, `star` for an explicit one.
@@ -638,18 +640,18 @@ function closeArticle(rec: ControllerRecord): boolean {
 }
 
 function selectFeed(rec: ControllerRecord, id: string | null): void {
-  if ((id || null) !== rec.ui.feedId) clearSticky(rec)
+  if ((id || null) !== rec.ui.feedId) scopeChanged(rec)
   setUi(rec, { feedId: id || null })
 }
 
 function setFilter(rec: ControllerRecord, filter: Filter): void {
-  if (filter !== rec.ui.filter) clearSticky(rec)
+  if (filter !== rec.ui.filter) scopeChanged(rec)
   setUi(rec, { filter: filter })
 }
 
 function setQuery(rec: ControllerRecord, query: string): void {
   const next = query || ''
-  if (next !== rec.ui.query) clearSticky(rec)
+  if (next !== rec.ui.query) scopeChanged(rec)
   setUi(rec, { query: next })
   const needle = next.trim()
   if (needle) {
@@ -697,7 +699,7 @@ function toggleStar(rec: ControllerRecord, id?: string): void {
   if (on) recordAttention(rec, 'star', target)
   // Under the Starred filter the star is what membership *is*, so that is
   // the one view that has to rebuild its rows; in the others the glyph
-  // updates in place and the list stays where the rec.reader left it.
+  // updates in place and the list stays where the reader left it.
   if (rec.ui.filter === 'starred') bumpList(rec)
   rec.transport.star(target, on).catch(function (err: unknown) {
     const revert = new Set(rec.data.starred)
@@ -785,59 +787,11 @@ function undoMark(rec: ControllerRecord): void {
    * button that looks like the small one next to it.
    */
 
-/** Mark every unread item in the rec.reader, whatever the scope on screen is. */
+/** Mark every unread item in the reader, whatever the scope on screen is. */
 function markEverything(rec: ControllerRecord): void {
   runScopeMark(rec, rec.data.items
     .filter(function (item) { return !rec.data.read.has(item.id) })
     .map(function (item) { return item.id }))
-}
-
-function setGroupBy(rec: ControllerRecord, value: string): void {
-  const next = value === 'folder' || value === 'feed' ? value : 'none'
-  rec.prefs.update(function (draft) { draft.groupBy = next })
-  setUi(rec, { groupBy: next })
-}
-
-function setHideEmpty(rec: ControllerRecord, value: boolean): void {
-  rec.prefs.update(function (draft) { draft.hideEmpty = value })
-  setUi(rec, { hideEmpty: value })
-}
-
-function setMarkOnScroll(rec: ControllerRecord, value: boolean): void {
-  rec.prefs.update(function (draft) { draft.markOnScroll = value })
-  setUi(rec, { markOnScroll: value })
-}
-
-function setShowDigest(rec: ControllerRecord, value: boolean): void {
-  rec.prefs.update(function (draft) { draft.showDigest = value })
-  setUi(rec, { showDigest: value })
-}
-
-function setInterestOrder(rec: ControllerRecord, value: boolean): void {
-  rec.prefs.update(function (draft) { draft.interestOrder = value })
-  setUi(rec, { interestOrder: value })
-}
-
-function setFolderOpen(rec: ControllerRecord, name: string, open: boolean): void {
-  rec.prefs.update(function (draft) { draft.folderOpen[name] = open })
-  setUi(rec, { folderOpen: Object.assign({}, rec.prefs.getSnapshot().folderOpen) })
-}
-
-/**
- * The source list's divider writes its width here, clamped to the stored range.
- * @param rec - the controller's record.
- * @param width - the width the drag asked for, in px.
- */
-function setRailWidth(rec: ControllerRecord, width: number): void {
-  if (typeof width !== 'number' || !Number.isFinite(width)) return
-  const railW = clamp(Math.round(width), RAIL_MIN, RAIL_MAX)
-  rec.prefs.update(function (draft) { draft.railW = railW })
-  setUi(rec, { railW: railW })
-}
-
-function setRailHidden(rec: ControllerRecord, hidden: boolean): void {
-  rec.prefs.update(function (draft) { draft.railHidden = hidden })
-  setUi(rec, { railHidden: hidden })
 }
 
 /** The mount refcount the transport polls on while any surface is on screen. */

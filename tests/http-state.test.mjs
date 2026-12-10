@@ -13,6 +13,28 @@ const timers = nodeTimers()
 
 const routes = []
 const disposers = []
+// The feed fixture and the API share one origin, so a feed URL and an API
+// request are the same host; the port is ephemeral, so two runs cannot collide.
+let origin = ''
+let apiHandler = null
+let feedsByPath = null
+const server = http.createServer((req, res) => {
+  const body = feedsByPath === null ? undefined : feedsByPath[req.url]
+  if (body !== undefined) {
+    res.writeHead(200, { 'content-type': 'application/rss+xml' })
+    res.end(body)
+    return
+  }
+  if (apiHandler === null) {
+    res.writeHead(503)
+    res.end()
+    return
+  }
+  apiHandler(req, res)
+})
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+origin = `http://127.0.0.1:${server.address().port}`
+
 const ctx = {
   logger: { info() {}, warn() {}, error(...a) { console.error('log', ...a) } },
   effect(fn) {
@@ -22,13 +44,14 @@ const ctx = {
   },
   inject() {},
   timeout: timers.timeout,
-  webServer: { getOrigin: () => 'http://127.0.0.1:7797', register(route) { routes.push(route); return () => {} } },
+  webServer: { getOrigin: () => origin, register(route) { routes.push(route); return () => {} } },
 }
 
 const plugin = await import('../lib/index.js')
 await plugin.apply(ctx, { repo: root, allowGit: false, refreshMinutes: 0, syncMinutes: 0 })
 
 const route = routes[0]
+apiHandler = route.handler
 ok(route && route.path === '/gitfeed/api' && route.kind === 'prefix', 'the plugin mounts its API prefix', route && route.path)
 
 // A feed to subscribe to, served by the same server the plugin answers on, so
@@ -37,31 +60,20 @@ function feed(title) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0"><channel>
   <title>${title}</title>
-  <link>http://127.0.0.1:7797/</link>
+  <link>${origin}/</link>
   <item>
     <title>${title} item</title>
-    <link>http://127.0.0.1:7797/${title}</link>
+    <link>${origin}/${title}</link>
     <guid>${title}-1</guid>
     <pubDate>${new Date().toUTCString()}</pubDate>
     <description>body</description>
   </item>
 </channel></rss>`
 }
-const FEEDS = { '/feed-a.xml': feed('alpha'), '/feed-b.xml': feed('beta') }
-
-const server = http.createServer((req, res) => {
-  const body = FEEDS[req.url]
-  if (body !== undefined) {
-    res.writeHead(200, { 'content-type': 'application/rss+xml' })
-    res.end(body)
-    return
-  }
-  route.handler(req, res)
-})
-await new Promise((resolve) => server.listen(7797, '127.0.0.1', resolve))
+feedsByPath = { '/feed-a.xml': feed('alpha'), '/feed-b.xml': feed('beta') }
 
 async function post(url, body) {
-  const res = await fetch(`http://127.0.0.1:7797${url}`, {
+  const res = await fetch(`${origin}${url}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -73,7 +85,7 @@ async function post(url, body) {
 }
 
 async function get(url) {
-  const res = await fetch(`http://127.0.0.1:7797${url}`, { headers: { 'content-type': 'application/json' } })
+  const res = await fetch(`${origin}${url}`, { headers: { 'content-type': 'application/json' } })
   const text = await res.text()
   let body = null
   try { body = JSON.parse(text) } catch { /* not json */ }
@@ -87,7 +99,7 @@ ok(typeof full.body.itemsVersion === 'string', 'the payload names the item model
 const known = await get(`/gitfeed/api/state?version=${full.body.version}`)
 ok(known.body.unchanged === true && !known.body.items, 'a known state version returns a short payload')
 
-await fetch('http://127.0.0.1:7797/gitfeed/api/mark', {
+await fetch(`${origin}/gitfeed/api/mark`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ ids: [full.body.items[0].id], read: true }),
@@ -102,7 +114,7 @@ ok(marked.bytes < full.bytes, 'the rowless payload is smaller')
 
 // An unmark is a line of its own, not a deletion, so the state can say "unread"
 // again and a merge has both acts to choose from.
-await fetch('http://127.0.0.1:7797/gitfeed/api/mark', {
+await fetch(`${origin}/gitfeed/api/mark`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ ids: [full.body.items[0].id], read: false }),
@@ -150,8 +162,8 @@ ok(Array.isArray(stale.body.items), 'a stale item model always gets rows back')
 // without a queue both reads see the same list and the second write drops the
 // first subscription.
 const [subA, subB] = await Promise.all([
-  post('/gitfeed/api/feeds', { url: 'http://127.0.0.1:7797/feed-a.xml', folder: 'News' }),
-  post('/gitfeed/api/feeds', { url: 'http://127.0.0.1:7797/feed-b.xml', folder: 'News' }),
+  post('/gitfeed/api/feeds', { url: `${origin}/feed-a.xml`, folder: 'News' }),
+  post('/gitfeed/api/feeds', { url: `${origin}/feed-b.xml`, folder: 'News' }),
 ])
 const subscribed = JSON.parse(readFileSync(path.join(root, 'feeds.json'), 'utf8')).feeds
 const added = subscribed.filter((entry) => /feed-[ab]\.xml$/.test(entry.url))
@@ -167,7 +179,7 @@ function opml(urls) {
 const beforeImport = JSON.parse(readFileSync(path.join(root, 'feeds.json'), 'utf8')).feeds
 const feedA = beforeImport.find((entry) => /feed-a\.xml$/.test(entry.url))
 const feedB = beforeImport.find((entry) => /feed-b\.xml$/.test(entry.url))
-const mergeImport = await post('/gitfeed/api/import-opml', { opml: opml([feedA.url, 'http://127.0.0.1:7797/feed-c.xml']) })
+const mergeImport = await post('/gitfeed/api/import-opml', { opml: opml([feedA.url, `${origin}/feed-c.xml`]) })
 ok(mergeImport.status === 200 && mergeImport.body.summary.added === 1 && mergeImport.body.summary.updated === 1,
   'an import merges: one new source, one re-described', mergeImport.body)
 ok(mergeImport.body.summary.kept === beforeImport.length - 1, 'and keeps the subscriptions the document does not mention', mergeImport.body.summary)
@@ -194,7 +206,7 @@ const emptyImport = await post('/gitfeed/api/import-opml', { opml: '<opml versio
 ok(emptyImport.status === 400 && /no feed outlines/.test(emptyImport.body.error), 'a document with no feeds is the caller\'s error', [emptyImport.status, emptyImport.body])
 
 // Export is the same document in the other direction, served as a download.
-const exported = await fetch('http://127.0.0.1:7797/gitfeed/api/export-opml')
+const exported = await fetch(`${origin}/gitfeed/api/export-opml`)
 const exportedText = await exported.text()
 ok(exported.status === 200 && exportedText.startsWith('<?xml'), 'GET /export-opml answers with the document', exported.status)
 ok(/^text\/x-opml/.test(exported.headers.get('content-type') || ''), 'as an OPML file, not JSON', exported.headers.get('content-type'))
@@ -216,14 +228,29 @@ ok(restored.body.items.some((item) => item.feed === feedB.id), 'subscribing to a
 // changed the code and any new message answered 500.
 const noUrl = await post('/gitfeed/api/feeds', {})
 ok(noUrl.status === 400 && /URL is required/.test(noUrl.body.error), 'an add with no URL is the caller\'s error', [noUrl.status, noUrl.body])
-const duplicate = await post('/gitfeed/api/feeds', { url: 'http://127.0.0.1:7797/feed-a.xml' })
+const duplicate = await post('/gitfeed/api/feeds', { url: `${origin}/feed-a.xml` })
 ok(duplicate.status === 400 && /already subscribed/.test(duplicate.body.error), 'so is a subscription that already exists', [duplicate.status, duplicate.body])
-const broken = await fetch('http://127.0.0.1:7797/gitfeed/api/mark', {
+const broken = await fetch(`${origin}/gitfeed/api/mark`, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: '{not json',
 })
 ok(broken.status === 400, 'and a body that is not JSON', broken.status)
+
+// A field of the wrong type is the caller's error as well: it used to reach
+// String.trim or the store and answer 500.
+const wrongIds = await post('/gitfeed/api/mark', { ids: 5 })
+ok(wrongIds.status === 400 && /ids must be an array/.test(wrongIds.body.error),
+  'an ids field that is not a list of strings is a 400', [wrongIds.status, wrongIds.body])
+const wrongOpml = await post('/gitfeed/api/import-opml', { opml: 5 })
+ok(wrongOpml.status === 400 && /opml must be a string/.test(wrongOpml.body.error),
+  'and an opml that is not text', [wrongOpml.status, wrongOpml.body])
+const notObject = await fetch(`${origin}/gitfeed/api/mark`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: '[]',
+})
+ok(notObject.status === 400, 'and a body that is not an object', notObject.status)
 
 // The data root: GITFEED_REPO answers before the row's `repo`, which is what
 // lets one machine read another checkout without editing the profile.

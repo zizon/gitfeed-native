@@ -175,7 +175,9 @@ interface PersistedSchedule {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
+  // The same test `custom.ts` makes of a script's return value: one predicate,
+  // two readers, and the spelling should not differ between them.
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function numberOr(value: unknown, fallback: number): number {
@@ -264,6 +266,14 @@ interface RunnerRecord {
   lastActivity: number
   /** The tail of the schedule writes, so two passes cannot interleave a file. */
   writing: Promise<void>
+  /** Whether the stored schedule has been applied; nudges wait for it. */
+  ready: boolean
+  /**
+   * Nudges that arrived before the stored schedule was read. Applying one to
+   * the unsaved state would be overwritten when the file lands, so they wait
+   * for it instead.
+   */
+  pendingNudges: Array<{ id: string; delayMs: number; capMs: number }>
 }
 
 /**
@@ -288,6 +298,8 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
     stopped: false,
     lastActivity: clock(),
     writing: Promise.resolve(),
+    ready: false,
+    pendingNudges: [],
   }
   return {
     add: function (job) { return add(record, job) },
@@ -337,6 +349,12 @@ async function ensureLoaded(record: RunnerRecord): Promise<void> {
       }))
     }
     await persist(record)
+    record.ready = true
+    // A nudge that arrived while the file was being read has to be applied now:
+    // the saved state it was aimed at is the state the load just installed.
+    const waiting = record.pendingNudges
+    record.pendingNudges = []
+    for (const pending of waiting) nudge(record, pending.id, pending.delayMs, pending.capMs)
   })()
   return record.loaded
 }
@@ -410,11 +428,11 @@ function fire(record: RunnerRecord, runtime: RuntimeJob): Promise<void> {
   }
   const run = runtime.chain.then(task, task)
   runtime.chain = run.then(chainStep, chainStep)
-  return run.then(settle, settle)
-  function settle(): void {
+  const settle = function (): void {
     runtime.queued -= 1
     if (!record.stopped) arm(record, runtime)
   }
+  return run.then(settle, settle)
 }
 
 /**
@@ -568,6 +586,10 @@ async function runJob(record: RunnerRecord, id: string, scope?: unknown): Promis
 function nudge(record: RunnerRecord, id: string, delayMs: number, capMs: number): void {
   const runtime = record.jobs.get(id)
   if (!runtime) return
+  if (!record.ready) {
+    record.pendingNudges.push({ id: id, delayMs: delayMs, capMs: capMs })
+    return
+  }
   const state = stateFor(record, runtime.job)
   // A failing job is backing off on purpose; do not retry it early.
   if (state.last && !state.last.ok) return

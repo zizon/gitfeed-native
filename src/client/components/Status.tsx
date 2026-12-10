@@ -10,7 +10,7 @@ import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client
 import type { ScheduleJobInfo } from '../../shared/types.js'
 import type { ClientState } from '../types.js'
 import type { Translate } from '../locales.js'
-import { jobWords, minutesOf } from '../job-words.js'
+import { jobWords } from '../job-words.js'
 import { fmtTime } from '../util.js'
 
 /** One job of the reader's scheduler, by id; the fetch job drives the refresh UI. */
@@ -64,19 +64,21 @@ export function GitStatus({ state, t }: { state: ClientState; t: Translate }) {
     )
   }
   if (fetchJob && fetchJob.running) nodes.push(<span key="running" className="gf-muted">{t('status.running')}</span>)
-  if (syncJob && syncJob.enabled) {
+  // The sync cadence belongs to the rail's menu, which is where read state is
+  // acted on; the bar carries only a *failure* of the push, so a healthy sync
+  // does not spend the bar's width on a countdown nobody acts on here. At the
+  // default window that width is what keeps the bar on one row.
+  if (syncJob && syncJob.enabled && syncJob.last && !syncJob.last.ok) {
     const detail = [sync.cadence, sync.next, sync.last, sync.verdict].filter(Boolean).join(' · ')
     nodes.push(
       <span
         key="sync"
         className="gf-statusjob"
         title={detail}
-        aria-label={syncJob.last && !syncJob.last.ok
-          ? [t('status.syncChip', { n: minutesOf(syncJob) }), sync.last, sync.verdict].filter(Boolean).join(' · ')
-          : undefined}
+        aria-label={[sync.last, sync.verdict].filter(Boolean).join(' · ')}
       >
         <StateDot state={jobState(syncJob)} />
-        {t('status.syncChip', { n: minutesOf(syncJob) })}
+        {sync.verdict || t('status.syncFailed')}
       </span>,
     )
   }
@@ -91,7 +93,11 @@ export function RefreshState({ state, t }: { state: ClientState; t: Translate })
   // Partial failures stay quiet: the Feeds list marks those rows and the
   // tooltip carries the counts. Only a run where every feed failed is an alarm.
   const broken = run ? !run.ok : false
-  const age = job.lastRunAt ? fmtTime(job.lastRunAt, t) : t('status.never')
+  // Said as when the run happened, not as an age with a suffix: fmtTime can
+  // answer "now" or "3 Dec", and either one followed by "ago" is wrong.
+  const age = job.lastRunAt
+    ? t('status.updated', { age: fmtTime(job.lastRunAt, t) })
+    : t('status.never')
   const words = jobWords(job, t)
   const title = [
     words.cadence,

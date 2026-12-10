@@ -33,20 +33,22 @@ function run(bin, args) {
 }
 
 const tsc = resolveBin('tsc')
-const esbuild = resolveBin('esbuild')
 
-if (!typecheckOnly) {
-  rmSync(path.join(ROOT, 'lib'), { recursive: true, force: true })
-  mkdirSync(path.join(ROOT, 'lib'), { recursive: true })
-}
-
-run(tsc, ['-p', 'tsconfig.host.json'])
-run(tsc, ['-p', 'tsconfig.client.json'])
-
+// A check writes nothing: no emit, and no reason to resolve the bundler.
 if (typecheckOnly) {
+  run(tsc, ['--noEmit', '-p', 'tsconfig.host.json'])
+  run(tsc, ['--noEmit', '-p', 'tsconfig.client.json'])
   console.log('typecheck ok')
   process.exit(0)
 }
+
+const esbuild = resolveBin('esbuild')
+
+rmSync(path.join(ROOT, 'lib'), { recursive: true, force: true })
+mkdirSync(path.join(ROOT, 'lib'), { recursive: true })
+
+run(tsc, ['-p', 'tsconfig.host.json'])
+run(tsc, ['-p', 'tsconfig.client.json'])
 
 // Markdown is not TypeScript: tsc leaves the skill guide alone, so copy it where
 // the Host half reads it from (`lib/skill/`), and it ships through `files`.

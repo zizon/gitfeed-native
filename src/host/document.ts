@@ -100,8 +100,9 @@ type DocumentKind = 'feed' | 'page' | 'other'
  * `application/xhtml+xml`, which an /xml/ test accepts and then parses as an
  * empty feed; feeds are served as `text/plain`, or as a generic
  * `application/xml`. So the body opens the question — after the BOM, the XML
- * prolog, and a leading comment, every one of which a real feed may carry — and
- * the content-type only answers when the body does not.
+ * prolog, any further processing instruction, and a leading comment, each of
+ * which a real feed may carry — and the content-type only answers when the body
+ * does not.
  *
  * The match is anchored on the document's first markup on purpose: an HTML page
  * may legally contain a `<channel>` element, and scanning for one is how a page
@@ -111,14 +112,31 @@ type DocumentKind = 'feed' | 'page' | 'other'
  * @returns the kind.
  */
 export function classifyDocument(contentType: string | null, body: string): DocumentKind {
-  const head = body
-    .slice(0, 4000)
-    .replace(/^\uFEFF/, '')
-    .replace(/^\s*<\?xml[^>]*\?>\s*/i, '')
-    .replace(/^\s*<!--[\s\S]*?-->\s*/, '')
-    .trimStart()
+  const head = stripProlog(body.slice(0, 4000))
   if (/^<(rss|feed|rdf)(?=[\s:>])/i.test(head)) return 'feed'
   if (/^<(!doctype\s+html|html)(?=[\s>])/i.test(head)) return 'page'
   if (/(rss|atom)\+xml/i.test(contentType || '')) return 'feed'
   return 'other'
+}
+
+/**
+ * Drop what may sit in front of the root element.
+ *
+ * The BOM, the XML declaration, and a leading comment were assumed; a feed that
+ * names a stylesheet (`<?xml-stylesheet?>`, which Zola and several Hugo themes
+ * emit) was refused as "not an XML feed" because the declaration was the only
+ * instruction dropped. Any number of instructions and comments may precede the
+ * root, in either order, so they are peeled until the body stops changing.
+ * @param body - the document's opening bytes.
+ * @returns the body from its first real markup.
+ */
+function stripProlog(body: string): string {
+  let head = body.replace(/^\uFEFF/, '')
+  for (;;) {
+    const next = head
+      .replace(/^\s*<\?[\s\S]*?\?>\s*/, '')
+      .replace(/^\s*<!--[\s\S]*?-->\s*/, '')
+    if (next === head) return next.trimStart()
+    head = next
+  }
 }

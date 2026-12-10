@@ -1,5 +1,6 @@
-// The reader's Host state machine: committed items plus the local refresh
-// cache, read/star state, subscriptions, git actions, and the job runner.
+// What a surface reads: the snapshot built from disk, the version it is filed
+// under, the single write queue that orders it with the commands, and the git
+// facts it carries.
 
 import crypto from 'node:crypto'
 import { stat } from 'node:fs/promises'

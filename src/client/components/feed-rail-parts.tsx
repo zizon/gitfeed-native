@@ -11,6 +11,7 @@ import {
   Input,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { IconFolder } from '../icons.js'
+import { useConfirmRow } from '../dom-hooks.js'
 import { FolderMenu } from './FolderMenu.js'
 import type { MoveForm } from './FeedRail.js'
 import type { ClientState, Controller } from '../types.js'
@@ -132,19 +133,23 @@ export function AddFeedForm({ controller, t, listId, busy, onDone }: {
   )
 }
 
-function ConfirmRow({ busy, t, onConfirm, onCancel }: {
+function ConfirmRow({ feed, busy, t, onConfirm, onCancel }: {
+  feed: Feed
   busy: boolean
   t: Translate
   onConfirm: () => void
   onCancel: () => void
 }) {
+  // The ✕ that armed this was replaced by the row, so its label is how the
+  // keyboard finds it again; Escape belongs to the confirm, not to the reader.
+  const confirm = useConfirmRow(`${t('action.remove')}: ${feed.title}`, true, onCancel)
   return (
-    <div className="gf-feed gf-confirm">
+    <div className="gf-feed gf-confirm" ref={confirm.rowRef} onKeyDown={confirm.onKeyDown}>
       <span className="name">{t('confirm.unsubscribe')}</span>
       <Button variant="ghost" size="sm" className="gf-danger" disabled={busy} onClick={onConfirm}>
         {t('action.remove')}
       </Button>
-      <Button variant="ghost" size="sm" onClick={onCancel}>
+      <Button variant="ghost" size="sm" className="gf-confirm-cancel" onClick={onCancel}>
         {t('action.cancel')}
       </Button>
     </div>
@@ -205,7 +210,7 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
   onRemove: (id: string) => void
 }) {
   return (
-    <>
+    <span className="gf-rail-actions">
       <FolderMenu
         folder={feed.folder}
         folders={folders}
@@ -246,7 +251,7 @@ function FeedActions({ feed, count, t, controller, folders, onCreating, onNewFol
         className="gf-rail-x"
         onClick={function () { onCreating(null); onRemove(feed.id) }}
       />
-    </>
+    </span>
   )
 }
 
@@ -280,6 +285,7 @@ function FeedRow({
   if (pending) {
     return (
       <ConfirmRow
+        feed={feed}
         busy={busy.remove}
         t={t}
         onConfirm={function () { onConfirmRemove(feed.id) }}

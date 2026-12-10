@@ -10,6 +10,7 @@ import { messageOf } from '../shared/errors.js'
 import { compactMarks } from './marks.js'
 import { markPaths, migrate } from './migrate.js'
 import { applyRepairs } from './repairs.js'
+import { warn } from './log.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -185,7 +186,7 @@ async function conflictResult(root: string, action: string): Promise<GitActionRe
     await runGit(root, ['rebase', '--abort'])
   } catch (err) {
     // Best effort: even when git will not abort, the message names the state.
-    console.warn(`gitfeed: ${root}: could not abort the rebase (${messageOf(err)}) — the checkout is still mid-rebase`)
+    warn(`gitfeed: ${root}: could not abort the rebase (${messageOf(err)}) — the checkout is still mid-rebase`)
   }
   const files = stuck.length ? stuck.join(', ') : 'feeds.json, config.json, or a file under data/'
   return {
@@ -231,21 +232,43 @@ function autostashConflict(root: string, action: string, files: string[]): GitAc
 }
 
 /**
+ * Rebase the checkout on its upstream, keeping uncommitted state aside.
+ *
+ * Both `Pull` and `Sync` run this one protocol: set the working changes aside,
+ * fast-forward or replay, and answer a conflict the same way — the rebase is
+ * undone and the file named, with the reader's own stash untouched. A failure
+ * that is not a conflict is passed back for the caller to word, because only the
+ * caller knows whether the command was a pull or a sync.
+ * @param root - checkout directory.
+ * @param action - the command that asked, for its own words.
+ * @returns the failure to answer with (or null), and the command's output.
+ */
+async function rebaseOnUpstream(root: string, action: string): Promise<{ failure: GitActionResult | null; output: string }> {
+  const rebasing = rebaseInProgress(root)
+  try {
+    const output = await runGit(root, ['pull', '--rebase', '--autostash'])
+    const stuck = await unmergedPaths(root)
+    if (stuck.length) return { failure: autostashConflict(root, action, stuck), output: output }
+    return { failure: null, output: output }
+  } catch (err) {
+    // The rebase this command started, not one the user was already resolving.
+    if (!rebasing && rebaseInProgress(root)) return { failure: await conflictResult(root, action), output: '' }
+    return { failure: { ok: false, action: action, error: gitMessage(err) }, output: '' }
+  }
+}
+
+/**
  * Pull with a rebase, preserving uncommitted read state.
  * @param {string} root checkout directory.
  * @returns {Promise<{ok:boolean, action:string, output?:string, error?:string}>} settled result.
  */
 export async function pull(root: string): Promise<GitActionResult> {
-  const rebasing = rebaseInProgress(root)
   try {
     await requireRemote(root)
-    const output = await runGit(root, ['pull', '--rebase', '--autostash'])
-    const stuck = await unmergedPaths(root)
-    if (stuck.length) return autostashConflict(root, 'pull', stuck)
+    const { failure, output } = await rebaseOnUpstream(root, 'pull')
+    if (failure) return failure
     return { ok: true, action: 'pull', output: output.trim() }
   } catch (err) {
-    // The rebase this pull started, not one the user was already resolving.
-    if (!rebasing && rebaseInProgress(root)) return await conflictResult(root, 'pull')
     return { ok: false, action: 'pull', error: gitMessage(err) }
   }
 }
@@ -262,16 +285,7 @@ export async function pull(root: string): Promise<GitActionResult> {
  */
 async function rebaseForSync(root: string): Promise<GitActionResult | null> {
   if (!(await hasUpstream(root))) return null
-  const rebasing = rebaseInProgress(root)
-  try {
-    await runGit(root, ['pull', '--rebase', '--autostash'])
-    const stuck = await unmergedPaths(root)
-    if (stuck.length) return autostashConflict(root, 'sync', stuck)
-    return null
-  } catch (err) {
-    if (!rebasing && rebaseInProgress(root)) return await conflictResult(root, 'sync')
-    return { ok: false, action: 'sync', error: gitMessage(err) }
-  }
+  return (await rebaseOnUpstream(root, 'sync')).failure
 }
 
 /**
@@ -332,12 +346,12 @@ export async function sync(root: string): Promise<GitActionResult> {
       : migration.from === migration.to
         ? applied
         : `schema ${migration.from} -> ${migration.to}: ${applied}`
-    if (moved) console.warn(`gitfeed: ${root} migrated (${moved})`)
+    if (moved) warn(`gitfeed: ${root} migrated (${moved})`)
     // Archived bodies a fetch could not write itself: the fetch never touches
     // the committed archive, so it queues them; here the checkout is held and the
     // commit below is where that change belongs.
     const repaired = await applyRepairs(root)
-    if (repaired > 0) console.warn(`gitfeed: ${root} repaired ${repaired} archived body(ies)`)
+    if (repaired > 0) warn(`gitfeed: ${root} repaired ${repaired} archived body(ies)`)
     const folded = await compactMarks(markPaths(root).marks)
     if (hasHead) {
       // The same paths the status line counts, staged with `-A` so a file a

@@ -1,9 +1,10 @@
 # Building and releasing
 
 Where the pieces live, how to build a checkout and reload it in place, the four
-quality gates, and the release path. The reader's contracts are in the other
-notes ([`jobs.md`](jobs.md), [`list-state.md`](list-state.md),
-[`async-api.md`](async-api.md)).
+quality gates, and the release path. The reader's contracts are in the reference
+notes ([`reading.md`](reading.md), [`jobs.md`](jobs.md),
+[`state-stream.md`](state-stream.md)); the reviews that shaped them are under
+[`history/`](history/).
 
 ## Bundle registration
 
@@ -36,7 +37,9 @@ docs/data-format.md         item shards, the two stores, the merge rules
 docs/custom-feeds.md        custom feeds: the script interface and the rules
 docs/jobs.md                runner contract, primitives, and the ratchet
 docs/engineering.md         this note: registration, layout, build, gates, release
-docs/history/               point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 audit
+docs/history/               point-in-time records: the 2026-11-09 package and async reviews,
+                            the 2026-11-09 UI audit, the 2026-11-13 list model, the
+                            removed Actions job, the 2026-12-08 Host and list reviews
 docs/screenshots/           the images the README shows (loaded from the repository, not shipped)
 src/client/                 native reader: controller, transport (the event stream), derivations, viewport, prefs, hooks, components, styles, locales
                             Names follow the Host's own convention: React component

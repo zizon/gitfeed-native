@@ -22,6 +22,7 @@ import { registerBrief } from './host/brief.js'
 import { createEventsHandler, streamAdmission } from './host/events.js'
 import type { StreamConnection } from './host/events.js'
 import { createHandler } from './host/http.js'
+import { useWarnSink } from './host/log.js'
 import { scaffoldData } from './host/scaffold.js'
 import { resolveRoot } from './host/settings.js'
 import { createGitfeed } from './host/service.js'
@@ -30,7 +31,7 @@ import { registerSkill } from './host/skill.js'
 import { registerCustomFeedTool, registerTool } from './host/tool.js'
 import type { GitfeedConfig, PluginContext } from './host/types.js'
 import type { JobTimers } from './host/runner.js'
-import { STREAM_PATH } from './shared/stream.js'
+import { API_PREFIX, STREAM_PATH } from './shared/stream.js'
 
 export const name = 'gitfeed'
 /** The web server for the API, and the timer service the scheduler runs on. */
@@ -62,6 +63,9 @@ function envBool(name: string, fallback: boolean | undefined): boolean | undefin
  * @param {object} config validated plugin config.
  */
 export function apply(ctx: PluginContext, config?: GitfeedConfig) {
+  // The store and the git path are shared with the CLI, so they do not own a
+  // logger: the Host's is installed here, before anything reads a file.
+  useWarnSink(function (message) { ctx.logger.warn(message) })
   const settings: GitfeedConfig = config || {}
   const root = openRoot(ctx, settings)
   const limits = limitsOf(settings)
@@ -157,7 +161,7 @@ function registerApi(
   ctx.effect(
     () => ctx.webServer.register({
       kind: 'prefix',
-      path: '/gitfeed/api',
+      path: API_PREFIX,
       handler: createHandler(service, admit),
     }),
     'gitfeed: web API',

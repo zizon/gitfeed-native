@@ -246,6 +246,15 @@ if (engine === undefined || esbuild === undefined) {
     controller.reading.escape()
     ok(!ids(controller).includes('b'), 'Escape lets the retained rows go with the query', ids(controller))
 
+    // A change of scope closes the open piece: its row is not in the new list,
+    // and keeping its block would put a piece the reader did not choose at the
+    // top of a list it does not belong to. A rebuild of the same scope does not
+    // come through here, which is what keeps one across a refresh.
+    controller.reading.select('b')
+    ok(controller.get().current === 'b', 'a selected row is the open piece', controller.get().current)
+    controller.scope.setFilter('all')
+    ok(controller.get().current === null, 'and a filter change closes it', controller.get().current)
+
     // Opening an article retains its row; marking it unread puts it back.
     host.items = [item('e', 'Epsilon')].concat(host.items)
     await loaded(controller)

@@ -1,5 +1,5 @@
-// The reader's Host state machine: committed items plus the local refresh
-// cache, read/star state, subscriptions, git actions, and the job runner.
+// The agent tools' views of the service: the list, one row, and the source
+// status — each shaped for a model reading JSON, not for the page.
 
 
 

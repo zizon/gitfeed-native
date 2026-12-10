@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from './react.js'
 import type { RefObject } from './react.js'
 import { AT_TOP, GROUP_H, ROW_H, ROW_H_PLAIN } from './constants.js'
-import { entriesOf, exhaustedGroups, markCountsOf, sourceOrder } from './derive.js'
+import { entriesOf, exhaustedGroups, markCountsOf, scopeOf, sourceOrder } from './derive.js'
 import type { Entry, InlineArticle, SourceOrder } from './derive.js'
 import { groupFloorOf, offsetIndex, passOf, scrollAfterRebuild, windowOf, withoutArticle } from './window.js'
 import type { PassCause, PassWrite } from './window.js'
@@ -36,7 +36,6 @@ export function entriesFor(
 
 /** How long a finished section fades before the list is rebuilt without it. */
 export const FADE_MS = 380
-/** Rows the first paint fakes: more than any pane of this list holds. */
 
 /**
  * Read rows above the band before a scroll releases them in one batch. One
@@ -428,23 +427,6 @@ export function releaseFinished(entries: Entry[], finishedSet: Set<string>, cont
 }
 
 /**
- * The bar follows the viewport, but the scope is picked from the strongest scope
- * that is actually in effect: a search, then a selected source, then the group
- * under the edge. A source always wins over grouping, so a folder that reaches
- * past the current source can never be marked from inside it.
- */
-export function scopeOf(count: number, query: string, feedId: string | null, counts: MarkCounts, t: Translate): MarkScope | null {
-  if (!count) return null
-  // A single source is marked from that source's own row (here or in the feed
-  // list), so the bar only speaks for a wider view.
-  if (query.trim()) return { kind: 'results', label: t('action.markResults'), n: counts.results }
-  if (feedId) return null
-  return { kind: 'all', label: t('action.markAll'), n: counts.all }
-}
-
-/** Whether the entry at one index belongs to a section that is leaving. */
-
-/**
  * Sections whose unread rows have all been read: they are kept on screen only so
  * nothing moves under the pointer, so they fade where they stand and the list is
  * rebuilt without them once the fade is done.
@@ -524,13 +506,11 @@ export function useListChrome(state: ClientState, controller: Controller, t: Tra
   // taught about `kept` separately.
   const remaining = controller.list.countInView()
   const scope = useMemo(function () {
-    return scopeOf(count, state.query, state.feedId, counts, t)
-  }, [count, state.query, state.feedId, counts, t])
+    return scopeOf(state, count, counts, t)
+  }, [count, state, counts, t])
   return { remaining: remaining, scope: scope, heldCount: controller.list.heldCount() }
 }
 
-/**
- * The open article as the list needs it: the height the block reported, filed
 /**
  * The open article as the list needs it: the height the block reported, filed
  * against the item it was measured for, and the callback the block reports
@@ -587,14 +567,8 @@ export function useListRows(state: ClientState, controller: Controller, t: Trans
   scopeKey: string
 } {
   const counts = useMemo(function () {
-    return markCountsOf({
-      items: state.items,
-      read: state.read,
-      feeds: state.feedMap,
-      feedId: state.feedId,
-      uncategorized: t('feed.uncategorized'),
-    }, list)
-  }, [state.items, state.read, state.feedMap, state.feedId, list, t])
+    return markCountsOf({ items: state.items, read: state.read }, list)
+  }, [state.items, state.read, list])
   const order = useMemo(function () {
     return sourceOrderOf({ feeds: state.feeds, ranks: state.ranks, interestOrder: state.interestOrder }, t)
   }, [state.feeds, state.ranks, state.interestOrder, t])
@@ -701,4 +675,3 @@ export function useListViewport(input: {
 
   return { viewport: viewport, band: band, onScroll: onScroll }
 }
-

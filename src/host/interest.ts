@@ -103,9 +103,12 @@ export async function recordAttention(file: string, event: InterestEvent): Promi
   const keys = await keysOf(file)
   const key = interestKey(event)
   if (keys.has(key)) return false
-  keys.add(key)
   await ensureMergeRule(path.dirname(path.dirname(file)))
   await appendNdjson(file, [event])
+  // The cache follows the write: a key remembered before the append landed
+  // would turn every retry of that act into "already recorded" for the life of
+  // the process, and the act would be lost silently.
+  keys.add(key)
   return true
 }
 
@@ -166,7 +169,6 @@ export async function seedFromStars(
  */
 export async function ensureMergeRule(root: string): Promise<void> {
   if (ruleChecked.has(root)) return
-  ruleChecked.add(root)
   const file = path.join(root, '.gitattributes')
   let text = ''
   try {
@@ -175,7 +177,13 @@ export async function ensureMergeRule(root: string): Promise<void> {
     // A hand-made root needs the rule as much as a seeded one.
   }
   const lines = text.split('\n')
-  if (lines.some(function (line) { return line.trim() === MERGE_RULE })) return
+  if (lines.some(function (line) { return line.trim() === MERGE_RULE })) {
+    ruleChecked.add(root)
+    return
+  }
   const head = text.length === 0 || text.endsWith('\n') ? text : `${text}\n`
   await writeFile(file, `${head}${MERGE_COMMENT}\n${MERGE_RULE}\n`)
+  // Remembered only once the file says it: a failed write is retried by the
+  // next reader instead of being assumed done.
+  ruleChecked.add(root)
 }

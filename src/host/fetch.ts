@@ -15,7 +15,8 @@ import type { CustomDeclaration } from './custom.js'
 import type { ParsedItem } from './xml.js'
 import { pathsFor, readRepoConfig } from './settings.js'
 import { assignFeedIds } from './feeds.js'
-import { appendNdjson, ensureDir, listShards, readJson, readJsonStrict, readNdjson, updateNdjson, writeJson } from './store.js'
+import { appendNdjson, ensureDir, itemMonth, listShards, readJson, readJsonStrict, readNdjson, writeJson } from './store.js'
+import { patchShard } from './shard.js'
 import type { FeedDefinition, FetchFeedOutcome, FetchResult, RepoConfig } from './types.js'
 import type { FeedEntry, Item } from '../shared/types.js'
 import { looksUnreachable, messageOf } from '../shared/errors.js'
@@ -62,20 +63,20 @@ function parseDate(raw: string | null | undefined, now: Date): Date | null {
   return d
 }
 
+/**
+ * Every subscribed entry, with the id `readFeeds` assigns it. Identity has one
+ * owner on purpose: this run writes rows keyed by the id, and the digest decides
+ * what to show by looking the same id up in feeds.json. A disabled entry is
+ * assigned an id too, because the archive it already has is keyed by it.
+ * @param root - data root.
+ * @returns the entries in file order.
+ */
 /** One subscribed entry, with the id `readFeeds` assigns it to the list. */
 interface RuntimeFeed extends FeedDefinition {
   /** Switched off by hand: kept in the list, never fetched. */
   disabled: boolean
 }
 
-/**
- * Every subscribed entry, with the id `readFeeds` assigns it. Identity has one
- * owner on purpose: this run writes rows keyed by the id, and the digest decides
- * what to show by looking the same id up in feeds.json. Disabled entries are
- * assigned an id too, because the archive they already have is keyed by it.
- * @param root - data root.
- * @returns the entries in file order.
- */
 async function runtimeEntries(root: string): Promise<RuntimeFeed[]> {
   const raw = await readJsonStrict<{ feeds?: unknown } | null>(pathsFor(root).feeds, null)
   if (!raw || !Array.isArray(raw.feeds)) {
@@ -326,7 +327,7 @@ type FeedRun = { feed: FeedDefinition; error: string } | ({ feed: FeedDefinition
 function cutoffKey(now: Date, keepMonths: number): string {
   if (!(keepMonths > 0)) return '0000-00'
   const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - keepMonths, 1))
-  return cutoff.toISOString().slice(0, 7)
+  return itemMonth(cutoff.toISOString())
 }
 
 async function prune(itemsDir: string, now: Date, keepMonths: number): Promise<number> {
@@ -683,18 +684,18 @@ function absorb(plan: RunPlan, items: readonly Item[], archive: ArchiveState, ta
       // The feed is re-serving a body longer than the archived copy, which means
       // that copy was cut by a smaller maxSummaryChars when it was written.
       // Raising the cap should heal the archive, not only new items.
-      if (item.summary.length > archived && item.date.slice(0, 7) >= plan.floor) {
+      if (item.summary.length > archived && itemMonth(item.date) >= plan.floor) {
         // The length is not booked as archived here: the write decides that.
         // Raising it before the row is actually rewritten told every later run
         // the body was already long enough, so a repair that never landed was
         // never retried.
-        tally.repairs.set(item.id, { month: item.date.slice(0, 7), row: item })
+        tally.repairs.set(item.id, { month: itemMonth(item.date), row: item })
       }
       continue
     }
     // Older than the retention window: never write it, and let prune() drop any
     // shard already fully out of range.
-    if (item.date.slice(0, 7) < plan.floor) {
+    if (itemMonth(item.date) < plan.floor) {
       archive.known.set(item.id, item.summary.length)
       tally.expired++
       continue
@@ -781,7 +782,7 @@ async function writeRun(plan: RunPlan, archive: ArchiveState, tally: RunTally): 
 async function writeFresh(plan: RunPlan, fresh: Item[]): Promise<void> {
   const byMonth = new Map<string, Item[]>()
   for (const item of fresh) {
-    const key = item.date.slice(0, 7)
+    const key = itemMonth(item.date)
     const bucket = byMonth.get(key)
     if (bucket) bucket.push(item)
     else byMonth.set(key, [item])
@@ -870,7 +871,7 @@ async function applyOrQueue(plan: RunPlan, repairs: RunTally['repairs'], missed:
     // This run writes the archive itself: append here, and the shards after it.
     const byMonth = new Map<string, Item[]>()
     for (const row of rows) {
-      const month = row.date.slice(0, 7)
+      const month = itemMonth(row.date)
       const bucket = byMonth.get(month)
       if (bucket) bucket.push(row)
       else byMonth.set(month, [row])
@@ -891,27 +892,4 @@ async function applyOrQueue(plan: RunPlan, repairs: RunTally['repairs'], missed:
   await appendNdjson(plan.repairQueue, add)
   plan.log(`  repair ${add.length} item(s) queued for the next sync (they live in the committed archive)`)
   return add.length
-}
-
-/**
- * Replace the archived bodies of the rows one shard carries.
- * @param file - the shard to rewrite.
- * @param patch - item id to the longer summary the feed serves.
- * @returns the ids this shard actually rewrote.
- */
-async function patchShard(file: string, patch: Map<string, string>): Promise<string[]> {
-  // A boxed list: the map callback runs synchronously, but a plain `let` trips
-  // the unnecessary-condition rule because TS cannot see the write.
-  const applied: string[] = []
-  await updateNdjson<Item | null>(file, function (rows) {
-    const next = rows.map(function (row) {
-      if (!row) return row
-      const summary = patch.get(row.id)
-      if (summary === undefined || summary.length <= (row.summary || '').length) return row
-      applied.push(row.id)
-      return Object.assign({}, row, { summary: summary })
-    })
-    return applied.length ? next : null
-  })
-  return applied
 }

@@ -1,4 +1,4 @@
-/** The display-preference panel: three switches and the grouping chips. */
+/** The display-preference panel: four switches, the grouping chips, and the keys. */
 
 import type { ReactNode } from '../react.js'
 import { Pill, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -79,6 +79,9 @@ export function DisplayPrefs({ state, controller, t }: {
           })}
         </div>
       </div>
+      {/* The one place the reader learns the keys: everything else in the page
+          is a pointer control, and a shortcut nobody can find is not one. */}
+      <div className="gf-prefhint">{t('keys.hint')}</div>
     </>
   )
 }

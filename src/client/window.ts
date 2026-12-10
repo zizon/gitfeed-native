@@ -90,6 +90,25 @@ export function settledAbove(
   return out
 }
 
+/**
+ * Whether one entry is on screen.
+ *
+ * The band the list mounts carries an overscan, which is the right question for
+ * "what to render" and the wrong one for "does the reader see this row": the
+ * article's bar names the piece only when the row it hangs off has really left.
+ * @param entries - the list's entries.
+ * @param offsets - each entry's offset in the list.
+ * @param index - which entry to ask about.
+ * @param top - the viewport's top offset.
+ * @param height - the viewport's height.
+ * @returns whether any part of the entry is inside the viewport.
+ */
+export function entryInView(entries: Entry[], offsets: number[], index: number, top: number, height: number): boolean {
+  if (index < 0 || index >= entries.length) return false
+  const start = offsets[index] || 0
+  return start + entries[index].h > top && start < top + height
+}
+
 /** Which edge the open article's block left the viewport by. */
 export type ArticleSide = 'above' | 'below'
 

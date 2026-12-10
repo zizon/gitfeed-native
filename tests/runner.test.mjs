@@ -351,3 +351,27 @@ await clock.advance(60000)
 const refusedStatus = await schedJ.status()
 ok(refusedStatus[0].last.ok === false, 'a refusal is a failed run too')
 ok(Date.parse(refusedStatus[0].nextDueAt) === clock.now() + 120000, 'but it backs off: retrying a refusal is not the fix')
+
+// ---------- a nudge that arrives while the schedule is still being read ----------
+// `add` starts the read and returns at once, so a command that dirties the tree
+// in the mount window nudges a state the load has not installed yet. Applying it
+// there would be overwritten by the file when it lands; it has to wait for the
+// load and be applied after it.
+const rootK = mkdtempSync(path.join(tmpdir(), 'gitfeed-mount-nudge-'))
+mkdirSync(path.join(rootK, '.local'), { recursive: true })
+writeFileSync(path.join(rootK, '.local', 'schedule.json'), JSON.stringify({
+  version: 2,
+  jobs: { git: { intervalMin: 5, nextAt: clock.now() + 600000, last: null, data: null } },
+}))
+const schedK = createJobRunner({ timers: clock.timers, root: rootK, logger: log, idleMinutes: 15, now: clock.now })
+const early = schedK.add(createSyncJob({
+  allowGit: true, syncMinutes: 5, maxIntervalMinutes: 10,
+  gitInfo: gitInfoIdle,
+  pull: async () => away,
+  sync: async () => away,
+  version: async () => 'v1',
+}))
+early.nudge(20000, 300000)
+const mounted = await schedK.status()
+ok(Date.parse(mounted[0].nextDueAt) === clock.now() + 20000,
+  'a nudge made before the schedule loads survives the load', mounted[0].nextDueAt)

@@ -102,7 +102,12 @@ if (esbuild === undefined) {
 
     // 5. Disabled and interval words.
     ok(jobWords(job({ enabled: false }), en).cadence === '', 'a disabled job has no cadence sentence')
-    ok(jobWords(job({}), en).cadence === 'auto refresh every 5m', 'an enabled one reports its interval', jobWords(job({}), en).cadence)
+    ok(jobWords(job({}), en).cadence === 'refresh every 5m', 'an enabled one reports its interval', jobWords(job({}), en).cadence)
+    ok(jobWords(job({
+      last: { at: '2026-01-01T00:00:00.000Z', ok: true, fresh: true, summary: 'x', detail: { added: 1, failed: 0, feeds: 1, unreachable: 0 } },
+    }), en).feeds === '1 feed', 'one feed is singular', jobWords(job({
+      last: { at: '2026-01-01T00:00:00.000Z', ok: true, fresh: true, summary: 'x', detail: { added: 1, failed: 0, feeds: 1, unreachable: 0 } },
+    }), en).feeds)
     ok(minutesOf(job({ intervalMs: 60000 })) === 1 && minutesOf(job({ intervalMs: 600000 })) === 10, 'minutes come from the interval')
     ok(jobWords(undefined, en).counts === '', 'no job, no words')
   } finally {

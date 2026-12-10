@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { GitfeedService } from './service.js'
 import { InputError, messageOf } from '../shared/errors.js'
+import { API_PREFIX } from '../shared/stream.js'
 
 interface ApiBody {
   ids?: string[]
@@ -27,7 +28,7 @@ interface ApiBody {
   feed?: unknown
 }
 
-const PREFIX = '/gitfeed/api'
+const PREFIX = API_PREFIX
 // A feed export is a text document, not a request: a 1,000-subscription OPML
 // from Inoreader is around 250 KB of XML once JSON-encoded, and a browser can
 // send the whole library. Still bounded, because every other route shares it.
@@ -68,11 +69,47 @@ async function readBody(req: IncomingMessage): Promise<ApiBody> {
     chunks.push(buffer)
   }
   if (!chunks.length) return {}
+  let parsed: unknown
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as ApiBody
+    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   } catch {
     throw new InputError('invalid JSON body')
   }
+  return validateBody(parsed)
+}
+
+/** The string fields a request may carry. */
+const STRING_FIELDS = ['query', 'url', 'folder', 'id', 'title', 'type', 'script', 'opml', 'kind', 'item', 'feed']
+/** The boolean fields it may carry; an absent one means "the default". */
+const BOOLEAN_FIELDS = ['read', 'star', 'replace']
+
+/**
+ * The body as the routes read it, or the caller's error.
+ *
+ * The parse is a cast otherwise: `{"opml": 5}` would reach `String.trim` and
+ * answer 500 for what is a 400, and `{"ids": 5}` would reach the store. The
+ * fields are few and known, so they are checked by name — an unknown field is
+ * still ignored, because a client may send more than this version reads.
+ * @param raw - what `JSON.parse` produced.
+ * @returns the body, typed.
+ */
+function validateBody(raw: unknown): ApiBody {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new InputError('body must be a JSON object')
+  }
+  const body = raw as Record<string, unknown>
+  for (const key of STRING_FIELDS) {
+    if (body[key] !== undefined && typeof body[key] !== 'string') throw new InputError(`${key} must be a string`)
+  }
+  for (const key of BOOLEAN_FIELDS) {
+    if (body[key] !== undefined && typeof body[key] !== 'boolean') throw new InputError(`${key} must be a boolean`)
+  }
+  if (body.ids !== undefined) {
+    if (!Array.isArray(body.ids) || body.ids.some(function (id) { return typeof id !== 'string' })) {
+      throw new InputError('ids must be an array of strings')
+    }
+  }
+  return body
 }
 
 /**
@@ -90,10 +127,150 @@ function responseSignal(res: ServerResponse): AbortSignal {
   return controller.signal
 }
 
-const ROUTES = new Set([
-  '/state', '/search', '/item', '/mark', '/star', '/attention', '/feeds', '/feeds/remove', '/feeds/folder',
-  '/import-opml', '/export-opml', '/fetch', '/pull', '/sync',
-])
+/** What one request carries into its route. */
+interface RouteContext {
+  service: GitfeedService
+  res: ServerResponse
+  url: URL
+  /** The parsed request body; empty for a method that carries none. */
+  body: ApiBody
+  method: string
+}
+
+/** One route: the methods it answers, and the work it does. */
+interface RouteDef {
+  methods: readonly string[]
+  run: (ctx: RouteContext) => Promise<void>
+}
+
+/**
+ * The API's shape in one place: path, methods, handler. The known-path set, the
+ * method check and the dispatch all read from this table, so a route cannot be
+ * listed without an implementation or hidden in a switch the list never knew
+ * about — and a route that only reads is answerable by GET as well as POST.
+ */
+const ROUTES: Record<string, RouteDef> = {
+  '/state': {
+    methods: ['GET', 'HEAD'],
+    run: async function ({ service, res, url, method }) {
+      const version = url.searchParams.get('version') || undefined
+      const itemsVersion = url.searchParams.get('itemsVersion') || undefined
+      const state = await service.getState(version, itemsVersion, responseSignal(res))
+      if (method === 'HEAD') sendEmpty(res, 200)
+      else sendJson(res, 200, state)
+    },
+  },
+  '/export-opml': {
+    methods: ['GET'],
+    run: async function ({ service, res }) {
+      // A download, not JSON: the reader hands the document to the browser's own
+      // save, so the file is the Host's answer as it stands.
+      const document = await service.exportOpml()
+      res.writeHead(200, {
+        'content-type': 'text/x-opml; charset=utf-8',
+        'content-disposition': 'attachment; filename="gitfeed-subscriptions.opml"',
+        'cache-control': 'no-store',
+        'x-gitfeed': 'native',
+      })
+      res.end(document)
+    },
+  },
+  '/search': {
+    methods: ['GET', 'POST'],
+    run: async function ({ service, res, url, body }) {
+      const query = body.query || url.searchParams.get('query') || ''
+      const result = await service.search(query, responseSignal(res))
+      sendJson(res, 200, { ok: true, ids: result.ids })
+    },
+  },
+  '/item': {
+    methods: ['GET', 'POST'],
+    run: async function ({ service, res, url, body }) {
+      // The body an open article shows: the one row the digest was cut from.
+      const item = await service.itemBody(body.id || url.searchParams.get('id') || '')
+      if (!item) {
+        sendJson(res, 404, { ok: false, error: 'no such item' })
+        return
+      }
+      sendJson(res, 200, { ok: true, item: item })
+    },
+  },
+  '/mark': {
+    methods: ['POST'],
+    run: async function ({ service, res, body }) {
+      sendJson(res, 200, await service.mark(body.ids, body.read !== false))
+    },
+  },
+  '/star': {
+    methods: ['POST'],
+    run: async function ({ service, res, body }) {
+      sendJson(res, 200, await service.star(body.ids, body.star !== false))
+    },
+  },
+  '/attention': {
+    methods: ['POST'],
+    run: async function ({ service, res, body }) {
+      // Attention, not a mark: answered ok even when the log already held the
+      // act, because the reader's hand does not need to be told twice.
+      sendJson(res, 200, await service.attention(body.kind, body.item, body.feed))
+    },
+  },
+  '/feeds': {
+    methods: ['POST'],
+    run: async function ({ service, res, body }) {
+      const feed = await service.addFeed({
+        url: body.url, folder: body.folder, title: body.title,
+        type: body.type, script: body.script, options: body.options,
+      })
+      sendJson(res, 200, { ok: true, feed: feed })
+    },
+  },
+  '/feeds/remove': {
+    methods: ['POST'],
+    run: async function ({ service, res, body }) {
+      sendJson(res, 200, await service.removeFeed(body.id))
+    },
+  },
+  '/feeds/folder': {
+    methods: ['POST'],
+    run: async function ({ service, res, body }) {
+      sendJson(res, 200, { ok: true, feed: await service.setFeedFolder(body.id, body.folder) })
+    },
+  },
+  '/import-opml': {
+    methods: ['POST'],
+    run: async function ({ service, res, body }) {
+      sendJson(res, 200, { ok: true, summary: await service.importOpml(body.opml || '', body.replace === true) })
+    },
+  },
+  '/fetch': {
+    methods: ['POST'],
+    run: async function ({ service, res }) {
+      const result = await service.runLocalFetch()
+      sendJson(res, 200, {
+        ok: result.code === 0,
+        action: 'fetch',
+        output: result.summary,
+        error: result.code === 0 ? undefined : result.summary,
+        fresh: result.fresh,
+        failed: result.failed,
+        logs: result.logs.slice(-8),
+      })
+    },
+  },
+  '/pull': {
+    methods: ['POST'],
+    run: async function ({ service, res }) {
+      sendJson(res, 200, await service.pull())
+    },
+  },
+  '/sync': {
+    methods: ['POST'],
+    run: async function ({ service, res }) {
+      sendJson(res, 200, await service.sync())
+    },
+  },
+}
 
 /**
  * Create the Node request handler mounted at the web server prefix.
@@ -128,142 +305,29 @@ async function route(
       return
     }
     const url = new URL(req.url || '/', 'http://gitfeed.local')
-    const name = routeOf(url.pathname)
-    if (name === null) {
+    const match = routeOf(url.pathname)
+    if (match === null) {
       refuse(res, 404, 'no such endpoint')
       return
     }
     const method = req.method || 'GET'
-    if (method === 'GET' || method === 'HEAD') {
-      if (await readRoute(service, res, name, url, method)) return
+    if (!match.methods.includes(method)) {
       refuse(res, 405, 'method not allowed')
       return
     }
-    if (method !== 'POST') {
-      refuse(res, 405, 'method not allowed')
-      return
-    }
-    if (await writeRoute(service, res, name, await readBody(req))) return
-    refuse(res, 404, 'no such endpoint')
+    // A POST carries a body; a read route's arguments are in the URL.
+    const body = method === 'POST' ? await readBody(req) : {}
+    await match.run({ service: service, res: res, url: url, body: body, method: method })
   } catch (err) {
     respondError(res, err)
   }
 }
 
 /** The route this path names, or null when the path is not ours or not known. */
-function routeOf(pathname: string): string | null {
+function routeOf(pathname: string): RouteDef | null {
   if (pathname !== PREFIX && pathname.indexOf(`${PREFIX}/`) !== 0) return null
   const name = pathname.slice(PREFIX.length) || '/'
-  return ROUTES.has(name) ? name : null
-}
-
-/** Routes that answer with a document rather than take a request. */
-async function readRoute(
-  service: GitfeedService, res: ServerResponse, route: string, url: URL, method: string,
-): Promise<boolean> {
-  if (route === '/state') {
-    const version = url.searchParams.get('version') || undefined
-    const itemsVersion = url.searchParams.get('itemsVersion') || undefined
-    const state = await service.getState(version, itemsVersion, responseSignal(res))
-    if (method === 'HEAD') {
-      sendEmpty(res, 200)
-      return true
-    }
-    sendJson(res, 200, state)
-    return true
-  }
-  if (route === '/export-opml' && method === 'GET') {
-    // A download, not JSON: the reader hands the document to the browser's own
-    // save, so the file is the Host's answer as it stands.
-    const document = await service.exportOpml()
-    res.writeHead(200, {
-      'content-type': 'text/x-opml; charset=utf-8',
-      'content-disposition': 'attachment; filename="gitfeed-subscriptions.opml"',
-      'cache-control': 'no-store',
-      'x-gitfeed': 'native',
-    })
-    res.end(document)
-    return true
-  }
-  return false
-}
-
-/** Routes that take a request and answer with JSON. */
-async function writeRoute(service: GitfeedService, res: ServerResponse, route: string, input: ApiBody): Promise<boolean> {
-  switch (route) {
-    case '/search': {
-      const result = await service.search(input.query, responseSignal(res))
-      sendJson(res, 200, { ok: true, ids: result.ids })
-      return true
-    }
-    case '/item': {
-      // The body an open article shows: the one row the digest was cut from.
-      const item = await service.itemBody(input.id)
-      if (!item) {
-        sendJson(res, 404, { ok: false, error: 'no such item' })
-        return true
-      }
-      sendJson(res, 200, { ok: true, item: item })
-      return true
-    }
-    case '/mark': {
-      sendJson(res, 200, await service.mark(input.ids, input.read !== false))
-      return true
-    }
-    case '/star': {
-      sendJson(res, 200, await service.star(input.ids, input.star !== false))
-      return true
-    }
-    case '/attention': {
-      // Attention, not a mark: answered ok even when the log already held the
-      // act, because the reader's hand does not need to be told twice.
-      sendJson(res, 200, await service.attention(input.kind, input.item, input.feed))
-      return true
-    }
-    case '/feeds': {
-      const feed = await service.addFeed({
-        url: input.url, folder: input.folder, title: input.title,
-        type: input.type, script: input.script, options: input.options,
-      })
-      sendJson(res, 200, { ok: true, feed: feed })
-      return true
-    }
-    case '/feeds/remove': {
-      sendJson(res, 200, await service.removeFeed(input.id))
-      return true
-    }
-    case '/import-opml': {
-      sendJson(res, 200, { ok: true, summary: await service.importOpml(input.opml || '', input.replace === true) })
-      return true
-    }
-    case '/feeds/folder': {
-      sendJson(res, 200, { ok: true, feed: await service.setFeedFolder(input.id, input.folder) })
-      return true
-    }
-    case '/fetch': {
-      const result = await service.runLocalFetch()
-      sendJson(res, 200, {
-        ok: result.code === 0,
-        action: 'fetch',
-        output: result.summary,
-        error: result.code === 0 ? undefined : result.summary,
-        fresh: result.fresh,
-        failed: result.failed,
-        logs: result.logs.slice(-8),
-      })
-      return true
-    }
-    case '/pull': {
-      sendJson(res, 200, await service.pull())
-      return true
-    }
-    case '/sync': {
-      sendJson(res, 200, await service.sync())
-      return true
-    }
-    default:
-      return false
-  }
+  return Object.hasOwn(ROUTES, name) ? ROUTES[name] : null
 }
 
 function refuse(res: ServerResponse, status: number, error: string): void {

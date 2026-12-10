@@ -30,21 +30,6 @@ import type { ParsedItem } from './xml.js'
  */
 const SCRIPT_SUFFIX = /\.mjs$/i
 
-/** What a custom feed returns. */
-export interface CustomFeed {
-  /** The feed's display name; falls back to the subscription's title. */
-  title?: string | null
-  siteUrl?: string | null
-  /**
-   * Validators for the next run, stored in `meta.json` and handed back in.
-   * Omit them when the source did not revalidate; `null` forgets them.
-   */
-  etag?: string | null
-  lastModified?: string | null
-  /** The entries. An empty array is a quiet run, not a failure. */
-  items: CustomItem[]
-}
-
 /** One entry a script returns; only `title` or `link` need to be set. */
 export interface CustomItem {
   /** Stable key for the archive; `link` is used when it is absent. */

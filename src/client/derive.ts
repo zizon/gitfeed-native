@@ -6,7 +6,8 @@
  */
 
 import type { Feed, Item } from '../shared/types.js'
-import type { Filter, MarkCounts } from './types.js'
+import type { ClientState, Filter, MarkCounts, MarkScope } from './types.js'
+import type { Translate } from './locales.js'
 
 /** The name a source is shown by; an unknown id stays itself. */
 export function feedTitle(feeds: ReadonlyMap<string, Feed>, id: string): string {
@@ -215,9 +216,22 @@ export function listOf(view: ReaderView): Item[] {
 }
 
 /**
- * Whether the Host's answer covers one row for the query in the box: an answer
- * is filed with the query it answered, so a set that described an older one
- * matches nothing until the new answer lands.
+ * Whether the Host has answered the query in the box yet. An answer is filed
+ * with the query it answered, so a set that described an older one is not an
+ * answer to this one: the list must wait and say so rather than draw the rows of
+ * a query the reader has already replaced.
+ * @param view - the query and the answer.
+ * @returns true while the box holds a query with no answer of its own.
+ */
+export function searchPending(
+  view: { query: string; searchIds: { query: string } | null },
+): boolean {
+  const query = view.query.trim()
+  return query.length > 0 && (view.searchIds === null || view.searchIds.query !== query)
+}
+
+/**
+ * Whether the Host's answer covers one row for the query in the box.
  * @param view - the query and the answer.
  * @param id - the row.
  * @returns true when this row matched the query being shown.
@@ -227,7 +241,7 @@ function matchedText(
   id: string,
 ): boolean {
   const answer = view.searchIds
-  if (answer === null || answer.query !== view.query.trim()) return false
+  if (answer === null || searchPending(view)) return false
   return answer.ids.has(id)
 }
 
@@ -381,13 +395,10 @@ export function exhaustedGroups(
   return out
 }
 
-/** The part of the reader's scope the marking counts read. */
+/** The part of the reader the marking counts read. */
 export interface MarkView {
   items: readonly Item[]
   read: ReadonlySet<string>
-  feeds: ReadonlyMap<string, Feed>
-  feedId: string | null
-  uncategorized: string
 }
 
 /**
@@ -399,20 +410,39 @@ export interface MarkView {
  */
 export function markCountsOf(view: MarkView, visible: readonly Item[]): MarkCounts {
   let results = 0
-  for (const item of visible) {
-    if (!view.read.has(item.id)) results += 1
-  }
-  const folder = view.feedId ? feedFolder(view.feeds, view.feedId, view.uncategorized) : null
-  let source = 0
-  let folderCount = 0
+  for (const item of visible) if (!view.read.has(item.id)) results += 1
   let all = 0
-  for (const item of view.items) {
-    if (view.read.has(item.id)) continue
-    all += 1
-    if (view.feedId && item.feed === view.feedId) source += 1
-    if (folder && feedFolder(view.feeds, item.feed, view.uncategorized) === folder) folderCount += 1
+  for (const item of view.items) if (!view.read.has(item.id)) all += 1
+  return { results: results, all: all }
+}
+
+/**
+ * The marking scope the bar speaks for: a search, then a selected source, then
+ * the whole library. A source always wins over grouping, so a folder that
+ * reaches past the current source can never be marked from inside it, and a
+ * source is marked from its own row rather than from the bar.
+ * @param view - the filter, query and source the reader is looking at.
+ * @param count - the rows the list holds right now.
+ * @param counts - what each scope would touch, from the archive.
+ * @param t - the translate seat.
+ * @returns the scope, or null when the bar has nothing to offer.
+ */
+export function scopeOf(
+  view: Pick<ClientState, 'filter' | 'query' | 'feedId'>,
+  count: number,
+  counts: MarkCounts,
+  t: Translate,
+): MarkScope | null {
+  if (!count) return null
+  if (view.query.trim()) {
+    return counts.results ? { kind: 'results', label: t('action.markResults'), n: counts.results } : null
   }
-  return { results: results, source: source, folder: folderCount, all: all, folderName: folder }
+  if (view.feedId) return null
+  // The capsule marks the whole library, so under Starred — the one filter whose
+  // view the library's unread rows are not all in — it has to say that instead
+  // of reading as "mark these rows".
+  if (!counts.all) return null
+  return { kind: 'all', label: view.filter === 'starred' ? t('action.markAllLibrary') : t('action.markAll'), n: counts.all }
 }
 
 /**

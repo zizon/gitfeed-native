@@ -228,11 +228,6 @@ export interface Controller {
 export interface MarkCounts {
   /** Unread rows in the list as filtered, searched, and scoped right now. */
   results: number
-  /** Unread items of the selected source. */
-  source: number
-  /** Unread items of the selected source's folder. */
-  folder: number
-  folderName: string | null
   /** Unread items in the whole reader. */
   all: number
 }
@@ -280,10 +275,5 @@ export interface FeedRailProps extends SlotProps {
   onPick?: () => void
 }
 
-export interface ItemListProps extends SlotProps {
-  state: ClientState
-}
-
-export interface ArticleProps extends SlotProps {
-  state: ClientState
-}
+/** A surface that draws from a loaded reader: the list and the article. */
+export type SurfaceProps = SlotProps & { state: ClientState }

@@ -33,6 +33,8 @@ ok(classifyDocument('application/rss+xml', feed('Classified')) === 'feed',
   'a feed whose body opens with rss is a feed')
 ok(classifyDocument(null, '\uFEFF<?xml version="1.0"?><!-- generated --><rss version="2.0"></rss>') === 'feed',
   'the BOM, the prolog, and a leading comment are skipped before the question is asked')
+ok(classifyDocument('application/xml', '<?xml version="1.0" encoding="utf-8"?>\n<?xml-stylesheet href="pretty-atom-feed.xsl" type="text/xsl"?>\n<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title></feed>') === 'feed',
+  'a stylesheet instruction between the prolog and the root is skipped too, not only the declaration')
 ok(classifyDocument('application/xhtml+xml', '<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><body><channel>not a feed</channel></body></html>') === 'page',
   'an HTML page that happens to contain a channel element is a page, not a feed')
 ok(classifyDocument('text/html', '<html><body><channel></channel></body></html>') === 'page',

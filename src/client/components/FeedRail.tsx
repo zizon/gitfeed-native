@@ -69,15 +69,20 @@ export function FeedRail({ state, controller, t, compact, onPick }: FeedRailProp
   for (const entry of grouped.groups) {
     const name = entry.name
     const unread = folderUnread(entry, grouped.counts)
-    if (hiding && unread === 0 && !seen.folders.has(name)) continue
-    seen.folders.add(name)
+    const failing = folderFailing(entry)
     const shown = visibleFeeds(entry, grouped.counts, hiding, seen.feeds)
+    // A folder is hidden only when nothing under it is worth showing: unread
+    // rows, or a subscription that failed. A feed that broke is the one thing
+    // the reader has to be able to see, whether or not it has anything unread.
+    if (hiding && unread === 0 && shown.length === 0 && !seen.folders.has(name)) continue
+    for (const feed of shown) seen.feeds.add(feed.id)
+    seen.folders.add(name)
     rows.push(
       <FolderBlock
         key={`folder:${name}`}
         name={name}
         unread={unread}
-        open={folderOpenOf(name, unread)}
+        open={folderOpenOf(name, unread, failing)}
         feeds={shown}
         counts={grouped.counts}
         selected={state.feedId}
@@ -98,9 +103,7 @@ export function FeedRail({ state, controller, t, compact, onPick }: FeedRailProp
     )
   }
 
-  if (!state.feeds.length && !addOpen) {
-    rows.push(<EmptyState key="empty" className="compact" hint={t('empty.rail')} />)
-  }
+  if (!state.feeds.length && !addOpen) rows.push(<EmptyState key="empty" className="compact" hint={t('empty.rail')} />)
 
   // One "Add feed" entry: the row in the list, which carries its own label.
   return (
@@ -136,16 +139,27 @@ function folderUnread(entry: RailGroup, counts: Map<string, number>): number {
 }
 
 /**
+ * How many of one folder's sources are failing. A folder with one is drawn
+ * whatever the hide-empty rule says, and opens for the row it would hide.
+ * @param entry - the rail's folder.
+ * @returns the number of sources whose last fetch failed.
+ */
+function folderFailing(entry: RailGroup): number {
+  let failing = 0
+  for (const feed of entry.feeds) if (feed.error) failing += 1
+  return failing
+}
+
+/**
  * The sources a folder still shows: with "hide empty" on and the unread filter,
  * a source with nothing unread leaves only when it has not been on screen yet —
  * dropping it mid-read would move the tree under the pointer.
  */
-function visibleFeeds(entry: RailGroup, counts: Map<string, number>, hiding: boolean, seen: Set<string>): Feed[] {
+function visibleFeeds(entry: RailGroup, counts: Map<string, number>, hiding: boolean, seen: ReadonlySet<string>): Feed[] {
   const shown: Feed[] = []
   for (const feed of entry.feeds) {
     const count = counts.get(feed.id) || 0
-    if (hiding && count === 0 && !seen.has(feed.id)) continue
-    seen.add(feed.id)
+    if (hiding && count === 0 && !feed.error && !seen.has(feed.id)) continue
     shown.push(feed)
   }
   return shown
@@ -183,7 +197,7 @@ function railGroupingOf(state: Pick<ClientState, 'items' | 'read' | 'feeds'>, or
  */
 function useRailTree(state: ClientState): {
   seen: { feeds: Set<string>; folders: Set<string> }
-  folderOpenOf: (name: string, unread: number) => boolean
+  folderOpenOf: (name: string, unread: number, failing: number) => boolean
 } {
   const scopeKey = `${state.filter}\u0000${state.feedId || ''}`
   const seenRef = useRef<{ key: string; feeds: Set<string>; folders: Set<string> }>({
@@ -194,10 +208,10 @@ function useRailTree(state: ClientState): {
   }
   const seen = seenRef.current
   const seededOpen = useRef<Map<string, boolean>>(new Map())
-  function folderOpenOf(name: string, unread: number): boolean {
+  function folderOpenOf(name: string, unread: number, failing: number): boolean {
     if (Object.prototype.hasOwnProperty.call(state.folderOpen, name)) return state.folderOpen[name]
     const seeded = seededOpen.current
-    if (!seeded.has(name)) seeded.set(name, unread > 0)
+    if (!seeded.has(name)) seeded.set(name, unread > 0 || failing > 0)
     return seeded.get(name) === true
   }
   return { seen: seen, folderOpenOf: folderOpenOf }
@@ -245,19 +259,3 @@ function useRailActions(
 
   return { pick: pick, confirmRemove: confirmRemove, createFolder: createFolder, openNewFolder: openNewFolder }
 }
-
-/** The rows above the folders: the whole library, and the two ways to add one. */
-
-/** The rail's own head: its title, and the fold control the full rail carries. */
-
-/** The add-feed form: a URL, an optional folder, and the two buttons. */
-
-/** One folder's heading: its name, its count, and the mark for the folder. */
-
-/** The confirm a source row swaps into before it is removed. */
-
-/** The field that names a new folder for one source. */
-
-/** The actions a source row carries: move, mark the source read, unsubscribe. */
-
-/** One source row: the source's own actions, or the confirm and name forms it swaps into. */

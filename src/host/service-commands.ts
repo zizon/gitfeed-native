@@ -1,5 +1,5 @@
-// The reader's Host state machine: committed items plus the local refresh
-// cache, read/star state, subscriptions, git actions, and the job runner.
+// The writes: mark, star, attention, subscriptions, OPML, custom feeds, the
+// one-off fetch, and the git actions.
 
 import path from 'node:path'
 import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises'
@@ -136,7 +136,12 @@ export async function scaffoldCustomFeed(rec: ServiceRecord, input: { name?: str
   }
   // The subscription list names the script, so the sync job has to carry it:
   // without this nudge it would only travel if something else dirtied the tree.
+  invalidate(rec)
   rec.life.syncJob.nudge(AUTO_SYNC_DEBOUNCE_MS, AUTO_SYNC_MAX_WAIT_MS)
+  // The tree just became dirty and the script is new: refresh the git facts the
+  // sync decision reads, so a scaffold made inside the cache's window is pushed
+  // rather than answered by a pull.
+  await refresh(rec, { force: true, git: true })
   return {
     script: target.script,
     file: target.file,

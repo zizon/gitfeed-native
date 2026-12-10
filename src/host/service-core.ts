@@ -1,5 +1,5 @@
-// The reader's Host state machine: committed items plus the local refresh
-// cache, read/star state, subscriptions, git actions, and the job runner.
+// The small pure steps the state machine shares: text folding, the ids a
+// request may name, and the order rows are drawn in.
 
 import type { JobHandle, JobRunner, JobTimers } from './runner.js'
 import { pathsFor } from './settings.js'

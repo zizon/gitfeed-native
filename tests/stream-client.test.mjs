@@ -246,6 +246,8 @@ if (engine === undefined || esbuild === undefined) {
     ok(!!toast && toast.error === true && toast.text === 'gitfeed: no feeds.json',
       'a stream error reaches the reader as its message, not as JSON', toast && toast.text)
     ok(controller.get().toast !== originalToast, 'and is not the banner that was there', originalToast)
+    ok(controller.get().loadError === 'gitfeed: no feeds.json',
+      'and the failure is kept as a banner, not only as a toast that fades', controller.get().loadError)
 
     // A transport failure is not hidden behind a second path any more: the
     // reader keeps what it holds, and says the Host cannot be reached.
@@ -263,6 +265,21 @@ if (engine === undefined || esbuild === undefined) {
     ok(stream.closed === true, 'the stream is given up after a few failures', stream.closed)
     ok(controller.get().toast !== null && controller.get().toast.error === true,
       'and the reader is told, rather than left with a stale list', controller.get().toast)
+    ok(String(controller.get().loadError).includes('offline'),
+      'the banner keeps saying the Host cannot be reached', controller.get().loadError)
+
+    // --- a stream that comes back takes the banner with it ---
+    // Retry replaces the stream; the banner is the live connection's state, not
+    // the record of the last failure, so the first good frame clears it.
+    controller.git.reconnect()
+    await sleep(0)
+    const recovered = FakeEventSource.instances[FakeEventSource.instances.length - 1]
+    ok(recovered !== stream, 'Retry opens a new stream', recovered === stream)
+    recovered.fire('open')
+    recovered.fire('welcome', welcome(12, [item('a', '2026-11-03T10:00:00.000Z')]))
+    await sleep(0)
+    ok(controller.get().loadError === null, 'and its first good frame clears the banner', controller.get().loadError)
+    ok(ids(controller).join() === 'a', 'with the state the reconnected stream carries', ids(controller))
 
     // A list holding nothing has no position to protect: the scroll flag can
     // outlive the list that set it, and a refresh must still land its rows.

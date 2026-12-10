@@ -38,6 +38,8 @@ if (esbuild === undefined) {
       listOf,
       markCountsOf,
       railGroups,
+      searchPending,
+      scopeOf,
       sourceOrder,
     } = await import(pathToFileURL(bundle).href)
 
@@ -125,14 +127,12 @@ if (esbuild === undefined) {
     )
 
     const starTop = markCountsOf(view({ read: new Set(['a1', 'b2']), feedId: 'feed-a' }), listOf(view({ read: new Set(['a1', 'b2']), feedId: 'feed-a' })))
-    ok(
-      starTop.results === 1 && starTop.source === 1 && starTop.folder === 1 && starTop.all === 2,
-      'each marking scope counts what it would touch',
+    ok(starTop.results === 1 && starTop.all === 2,
+      'the marking scopes count what they would touch',
       starTop,
     )
-    ok(starTop.folderName === 'Daily', 'the folder scope names its folder', starTop.folderName)
     const unscoped = markCountsOf(view({}), listOf(view({})))
-    ok(unscoped.folderName === null && unscoped.source === 0, 'an unscoped view offers no source or folder scope', unscoped)
+    ok(unscoped.results === unscoped.all, 'with nothing narrowing the view the two scopes agree', unscoped)
     ok(
       markCountsOf(view({ query: 'tides' }), listOf(view({ query: 'tides', searchIds: { query: 'tides', ids: new Set(['a1', 'b1']) } }))).results === 2,
       'the results scope counts the searched rows only',
@@ -279,6 +279,32 @@ if (esbuild === undefined) {
     ok(names.join(',') === 'Daily,Papers', 'the picker offers each stored folder once, sorted', names)
     ok(!names.includes('Uncategorized'), 'and no name that only the list uses', names)
     ok(folderNames([]).length === 0, 'an empty library has no folder to offer', folderNames([]))
+
+    // The list waits for the answer to the query it is showing: an answer filed
+    // with an older query is not this one's, so "nothing matched" would be a
+    // claim the Host has not made yet.
+    ok(searchPending({ query: 'tides', searchIds: null }) === true, 'a query with no answer is pending')
+    ok(searchPending({ query: 'tides', searchIds: { query: 'waves' } }) === true,
+      'an answer filed with another query is not this one\'s')
+    ok(searchPending({ query: ' tides ', searchIds: { query: 'tides' } }) === false,
+      'the box is trimmed before it is compared')
+    ok(searchPending({ query: '', searchIds: null }) === false, 'an empty box asks nothing')
+
+    // The capsule for the whole library must not read as "these rows": under
+    // Starred the library's unread rows are not all in the view.
+    const words = (key) => key
+    const scopeOfStarred = scopeOf({ filter: 'starred', query: '', feedId: null }, 3, { results: 0, all: 5 }, words)
+    ok(scopeOfStarred !== null && scopeOfStarred.label === 'action.markAllLibrary' && scopeOfStarred.n === 5,
+      'under Starred the capsule names the library', scopeOfStarred)
+    const scopeOfUnread = scopeOf({ filter: 'unread', query: '', feedId: null }, 3, { results: 0, all: 5 }, words)
+    ok(scopeOfUnread !== null && scopeOfUnread.label === 'action.markAll',
+      'under a filter the library rows are all in, it is the view', scopeOfUnread)
+    ok(scopeOf({ filter: 'unread', query: '', feedId: null }, 3, { results: 0, all: 0 }, words) === null,
+      'nothing to mark means no capsule')
+    ok(scopeOf({ filter: 'unread', query: 'x', feedId: null }, 3, { results: 0, all: 5 }, words) === null,
+      'a search with no unread hit has no scope either')
+    ok(scopeOf({ filter: 'unread', query: '', feedId: 'feed-a' }, 3, { results: 0, all: 5 }, words) === null,
+      'and a selected source is marked from its own row')
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

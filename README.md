@@ -21,10 +21,9 @@ takes the width it gives up, and folded it leaves a 32px spine with the same
 toggle at the top — the shape the app's own sidebar uses, one level down. The
 fold eases on the app's own curve: the list keeps the width it was laid out at
 while the pane clips it and fades it out, the spine arrives when that fade is
-done, and the way back fades the list in as the pane opens. A feed row carries
-its own actions — move it to a folder, mark the source read, unsubscribe — and
-the star sits on the item row, so keeping something does not mean opening it
-first.
+  done, and the way back fades the list in as the pane opens. A feed row's actions
+  come with the row — move it to a folder, mark it read, unsubscribe — and the
+  star sits on the item row, so keeping something does not mean opening it first.
 
 ![The gitfeed page: feed folders and their unread counts, the item list with digests, an open article, and the source list's panel toggle in its header](https://raw.githubusercontent.com/zizon/gitfeed-native/main/docs/screenshots/panel.png)
 
@@ -193,11 +192,17 @@ feeds.json             {"feeds": []}
 config.json            fetch/reader defaults
 data/meta.json         {}
 data/marks.ndjson      (empty)
-data/schema.json       {"version": 2} — the root's shape, migrated by Sync   (the root's shape; Sync migrates it)
+data/schema.json       {"version": 2} — the root's shape; Sync migrates it
 data/interest.ndjson   (empty — the attention log; see "The order of the sources")
 .gitattributes         union-merge rules for read/starred/interest/item lines
 .gitignore             .local/ and friends
 ```
+
+A feed entry is `{ "url", "title"?, "folder"? }` with an `id` once the fetcher
+has resolved one, plus `"type"`/`"script"`/`"options"` for a custom feed. An
+entry may also carry `"disabled": true`: the subscription and its archive stay,
+and the fetcher skips it, so a noisy source can be turned off by hand without
+unsubscribing.
 
 A root seeded this way has no remote, so backing it up is one step: point it at
 a repository you own. The CLI's `gitfeed init <dir>` writes the same starter
@@ -274,29 +279,35 @@ language are in [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob
 - **Filters**: Unread / All / Starred, with search over title, summary, and feed
   title answered by the Host.
 - **Sources**: folders from the OPML import, collapsible, with unread counts and
-  error marks. Every feed row carries its actions in view — move to a folder,
-  mark the source read, unsubscribe — and the source list folds to a 32px spine
-  from the panel toggle in its own header. Beside **Add feed**, **Import /
-  export…** opens a dialog that numbers the choice: a file to drop or pick, then
-  merge or replace with what each does written out. The same dialog downloads
-  the whole list as an OPML file. Imported sources are fetched straight away.
+  error marks. A feed row's actions — move to a folder, mark it read,
+  unsubscribe — appear on the row the pointer or the keyboard is on, and a feed
+  that failed stays listed even with nothing unread. The source list folds to a
+  32px spine from the panel toggle in its own header. Beside **Add feed**,
+  **Import / export…** opens a dialog that numbers the choice: a file to drop or
+  pick, then merge or replace with what each does written out; **Replace** says
+  how many subscriptions the file leaves out and asks for a second press. The
+  same dialog downloads the whole list as an OPML file. Imported sources are
+  fetched straight away.
 - **List**: one row per item — title, feed and age, one-line digest — grouped by
   folder or source on request. The section header sticks while its section is in
-  view and carries that section's marks.
+  view and carries that section's marks. An empty list says what it is empty of
+  (*All caught up*, *No matches for “…”*, *No feeds yet*, *No items yet*) and
+  offers the control that leaves it; a query the Host has not answered yet reads
+  **Searching…**.
 - **Nothing moves under the pointer**: a row that was read stays listed, arrivals
   from a refresh are held back while a list is on screen, and a rebuild puts the
   list back on the row that was under its top edge.
 - **Reading**: sanitized feed HTML, star and mark-unread on the article, copy
-  its link, an image that opens at size, a **Next →** control past the opening,
-  and `j`/`k`/`m`/`s`/`o` on the keyboard; the full map, and the rule that a
-  dialog takes every one of them, are in [reading](docs/reading.md#the-page).
+  its link, an image that opens at size, and `j`/`k`/`m`/`s`/`o` on the keyboard;
+  the full map, and the rule that a dialog takes every one of them, are in
+  [reading](docs/reading.md#the-page).
 - **Top bar**: **Refresh** fetches every feed now; **Pull** and **Sync reads**
   move the git-backed archive and say why they are off when the root is a local
   copy or `allowGit` is false.
 - **Preferences**: four switches (hide empty feeds, read-on-scroll, the list
-  digest, the source order), grouping, and the folded rail — per browser in one
-  `gitfeed.prefs` snapshot, with the values in `config.json` as defaults. The
-  [reading notes](docs/reading.md#the-page) list them in full.
+  digest, the source order), grouping, the folded rail, and the keys — per browser
+  in one `gitfeed.prefs` snapshot, with the values in `config.json` as defaults.
+  The [reading notes](docs/reading.md#the-page) list them in full.
 
 ## Fetching and syncing
 
@@ -461,18 +472,28 @@ interface, and a worked example are in
 
 ## Documentation
 
-| note | covers |
+Reference notes describe the code as it is; records under `docs/history/`
+describe one moment and are not updated afterwards.
+
+| reference note | covers |
 | --- | --- |
-| [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/reading.md) | the page, the list's visible-window model, the source order, the design language |
-| [`docs/state-stream.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/state-stream.md) | the event stream: deltas, revisions, digests, measured cost |
-| [`docs/fetching.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/fetching.md) | the two adaptive jobs, the CLI, cron |
 | [`docs/data-format.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/data-format.md) | item shards, the two stores, merge rules |
+| [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/reading.md) | the page, the list's visible-window model, the source order, the design language |
+| [`docs/fetching.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/fetching.md) | the two adaptive jobs, the CLI, cron |
+| [`docs/jobs.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/jobs.md) | the runner contract, primitives, ratchet |
+| [`docs/state-stream.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/state-stream.md) | the event stream: deltas, revisions, digests, measured cost |
 | [`docs/custom-feeds.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/custom-feeds.md) | a script-backed subscription: interface, rules, example |
 | [`docs/engineering.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/engineering.md) | bundle registration, layout, build, gates, release |
-| [`docs/jobs.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/jobs.md) | the runner contract, primitives, ratchet |
-| [`docs/list-state.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/list-state.md) | the item list's state machine (review, 2026-11-13) |
-| [`docs/async-api.md`](https://github.com/zizon/gitfeed-native/blob/main/docs/async-api.md) | the async boundaries, surface by surface (review, 2026-11-09) |
-| [`docs/history/`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/) | point-in-time records: the removed Actions job, cloud sync, the 2026-11-09 review, the 2026-11-09 client UI audit, and the 2026-12-08 reviews of the list's scroll machine and of the Host's state machine |
+
+| record | covers |
+| --- | --- |
+| [`audit-2026-11-09`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/audit-2026-11-09.md) | the package review at `8ccf65c` |
+| [`ui-audit-2026-11-09`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/ui-audit-2026-11-09.md) | the client UI audit against the Harness design rules |
+| [`async-api-2026-11-09`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/async-api-2026-11-09.md) | the async boundaries, surface by surface |
+| [`list-state-2026-11-13`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/list-state-2026-11-13.md) | the item list's visible-window state machine |
+| [`cloud-sync`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/cloud-sync.md) | the GitHub Actions path removed in 3.0.0, and how to bring it back |
+| [`host-machine-2026-12-08`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/host-machine-2026-12-08.md) | the Host's state machine and its two write queues |
+| [`list-machine-2026-12-08`](https://github.com/zizon/gitfeed-native/blob/main/docs/history/list-machine-2026-12-08.md) | the list's scroll and update machine |
 
 The published package contains the bundle halves and this README; the exact
 list, and what deliberately stays in the repository, are in

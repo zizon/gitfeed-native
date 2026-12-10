@@ -1,7 +1,7 @@
 /** Names and layout constants shared by the reader modules. */
 
 export const NS = 'gitfeed'
-export const PREFIX = '/gitfeed/api'
+export { API_PREFIX as PREFIX } from '../shared/stream.js'
 export const TAB_KIND = 'gitfeed'
 export const TAB_ID = 'gitfeed-native'
 

@@ -1,36 +1,18 @@
 /** The list: the component that composes the machinery in `list-hooks.ts`. */
 
 import { useId, useState } from '../react.js'
+import { searchPending } from '../derive.js'
 import { AT_TOP } from '../constants.js'
-import type { ItemListProps } from '../types.js'
-import { bandParts, ListBody, ListHeader, listRowsOf, MarkArea, placeholderOf } from './item-list-parts.js'
+import { entryInView } from '../window.js'
+import type { SurfaceProps } from '../types.js'
+import { bandParts, ListBody, listRowsOf, MarkArea } from './item-list-parts.js'
+import { ListHeader, placeholderOf } from './list-chrome.js'
 import {
   useInlineArticle, useListChrome, useListPrefs, useListRows, useListViewport, useStickySections,
 } from '../list-hooks.js'
 
-/**
- * The list with no rows to show: the loading skeleton, or the reason there is
- * nothing. The count bar is the same one the rows get, so it does not jump.
- */
-
-/** One menu row: the scope label on the left and what it would touch on the right. */
-/**
- * The one menu row the view's own button does not cover: every unread item in the
- * library, offered only when that is a different set. Taking it back is a second
- * press, which is what `armed` is.
- */
-
-
-/** One section header: its name, and the actions taken while reading a feed. */
-
-/** The two buttons a confirming section header offers. */
-
-/** A source section's actions: move it, stop following it, mark it read. */
-
-/** One item row: the row's own target, its digest line, and the star beside it. */
-
-/** The rows and section headers for one list, in the order the rail shows. */
-export function ItemList({ state, controller, t }: ItemListProps) {
+/** The list: the component that composes the machinery in `list-hooks.ts`. */
+export function ItemList({ state, controller, t }: SurfaceProps) {
   const [pendingUnsub, setPendingUnsub] = useState<string | null>(null)
   const { inline, onHeight: onArticleHeight } = useInlineArticle(state, controller)
   const { list, groupBy, markOnScroll, showDigest, rowH } = useListPrefs(state, controller)
@@ -81,7 +63,12 @@ export function ItemList({ state, controller, t }: ItemListProps) {
   const count = list.length
   const { remaining, scope, heldCount } = useListChrome(state, controller, t, list, counts)
   const paneClass = `gf-listpane${showDigest ? '' : ' rows-plain'}`
+  // A query in the box that the Host has not answered yet: the list is waiting,
+  // not empty, and the count and the placeholder both say which one it is.
+  const pending = searchPending(state)
 
+  // The bar names the piece only when the row it hangs off has left the viewport.
+  const rowInView = articleIndex > 0 && entryInView(entries, offsets, articleIndex - 1, viewport.top, viewport.height)
   const listRows = listRowsOf({
     slice: slice,
     band: band,
@@ -95,6 +82,7 @@ export function ItemList({ state, controller, t }: ItemListProps) {
     pendingUnsub: pendingUnsub,
     onPending: setPendingUnsub,
     showDigest: showDigest,
+    rowInView: rowInView,
     onArticleHeight: onArticleHeight,
   })
 
@@ -109,11 +97,13 @@ export function ItemList({ state, controller, t }: ItemListProps) {
       heldCount={heldCount}
       atTop={viewport.top <= AT_TOP}
       onRelease={function () { controller.list.releaseHeld() }}
+      pending={pending}
     />
   )
 
   const placeholder = placeholderOf({
     state: state, count: count, paneClass: paneClass, header: header, t: t, rowH: rowH, digest: showDigest,
+    pending: pending, controller: controller,
   })
   if (placeholder) return placeholder
 

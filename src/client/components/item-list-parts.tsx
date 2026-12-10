@@ -11,36 +11,15 @@ import {
 import { folderNames } from '../derive.js'
 import type { Entry, GroupEntry } from '../derive.js'
 import type { ClientState, Controller, MarkCounts, MarkScope } from '../types.js'
+import { useConfirmRow } from '../dom-hooks.js'
 import { windowOf } from '../window.js'
 import type { GroupBy, Item } from '../../shared/types.js'
 import type { Translate } from '../locales.js'
 import { fmtTime } from '../util.js'
 import { IconStar } from '../icons.js'
 import { Article } from './Article.js'
-import { EmptyState, IconButton } from './Controls.js'
+import { IconButton } from './Controls.js'
 import { FolderMenu } from './FolderMenu.js'
-
-/** Rows the first paint fakes: more than any pane of this list holds. */
-const SKELETON_ROWS = 8
-
-function ListPlaceholder({ className, header, t, rowH, digest, loading, hint }: {
-  className: string
-  header: ReactNode
-  t: Translate
-  rowH: number
-  digest: boolean
-  loading?: boolean
-  hint?: string
-}) {
-  return (
-    <div className={className} aria-busy={loading ? 'true' : undefined}>
-      {header}
-      {loading
-        ? <Skeleton height={rowH} digest={digest} label={t('status.loading')} />
-        : <EmptyState className="compact" hint={hint || ''} />}
-    </div>
-  )
-}
 
 function everythingRows(
   t: Translate, all: number, scopeCount: number, armed: boolean, onArm: () => void, onMark: () => void,
@@ -84,12 +63,20 @@ function SectionHeader({ entry, groupBy, state, controller, t, pendingUnsub, onP
   const groupUnread = entry.group.items.filter(function (item) { return !state.read.has(item.id) }).length
   const feedId = groupBy === 'feed' ? entry.group.key : ''
   const confirming = feedId !== '' && pendingUnsub === feedId
+  // The Unsubscribe button this section header arms the confirm from keeps its
+  // label, so the keyboard can go back to it once the confirm is put away.
+  const unsubLabel = `${t('action.remove')}: ${entry.group.label}`
+  const confirm = useConfirmRow(unsubLabel, confirming, function () { onPending(null) })
   return (
     <>
       <span className="gf-group-name">
         {confirming ? t('confirm.unsubscribe') : entry.group.label}
       </span>
-      <div className="gf-group-actions">
+      <div
+        className="gf-group-actions"
+        ref={confirm.rowRef}
+        onKeyDown={confirming ? confirm.onKeyDown : undefined}
+      >
         {confirming
           ? <ConfirmActions t={t} busy={state.busy.remove} onCancel={function () { onPending(null) }} onRemove={function () {
             onPending(null)
@@ -102,6 +89,7 @@ function SectionHeader({ entry, groupBy, state, controller, t, pendingUnsub, onP
               state={state}
               controller={controller}
               t={t}
+              unsubLabel={unsubLabel}
               groupKey={entry.group.key}
               groupUnread={groupUnread}
               onPending={onPending}
@@ -124,7 +112,7 @@ function ConfirmActions({ t, busy, onCancel, onRemove }: {
         key="cancel"
         variant="ghost"
         size="sm"
-        className="gf-group-read"
+        className="gf-group-read gf-confirm-cancel"
         onClick={onCancel}
       >
         {t('action.cancel')}
@@ -144,12 +132,13 @@ function ConfirmActions({ t, busy, onCancel, onRemove }: {
   )
 }
 
-function HeaderActions({ feedId, feed, state, controller, t, groupKey, groupUnread, onPending }: {
+function HeaderActions({ feedId, feed, state, controller, t, unsubLabel, groupKey, groupUnread, onPending }: {
   feedId: string
   feed: { folder: string | null } | null
   state: ClientState
   controller: Controller
   t: Translate
+  unsubLabel: string
   groupKey: string
   groupUnread: number
   onPending: (id: string | null) => void
@@ -191,6 +180,7 @@ function HeaderActions({ feedId, feed, state, controller, t, groupKey, groupUnre
             size="sm"
             className="gf-group-unsub"
             title={t('confirm.unsubscribeHint')}
+            aria-label={unsubLabel}
             onClick={function () { onPending(feedId) }}
           >
             {t('action.remove')}
@@ -271,35 +261,6 @@ function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone
   )
 }
 
-export function ListHeader({ t, remaining, heldCount, atTop, onRelease }: {
-  t: Translate
-  remaining: number
-  heldCount: number
-  atTop: boolean
-  onRelease: () => void
-}) {
-  return (
-    <div className="gf-listbar">
-      <span className="gf-count-label">{t('items.count', { n: remaining })}</span>
-      {/* At the top, arrivals are held rather than pushing the newest row down.
-          This is how they are asked for; anywhere else the reader gets them by
-          coming back to the top, which is why the control only appears here. */}
-      {heldCount > 0 && atTop
-        ? (
-          <button
-            type="button"
-            className="gf-newitems"
-            title={t('list.newHint')}
-            onClick={onRelease}
-          >
-            {t('list.newItems', { n: heldCount })}
-          </button>
-        )
-        : null}
-    </div>
-  )
-}
-
 function MarkBar({ t, scope, open, rows, onRun, onOpen, onClose }: {
   t: Translate
   scope: MarkScope
@@ -349,22 +310,6 @@ function MarkBar({ t, scope, open, rows, onRun, onOpen, onClose }: {
   )
 }
 
-function Skeleton({ height, digest, label }: { height: number; digest: boolean; label: string }) {
-  return (
-    <div className="gf-skel" role="status" aria-label={label}>
-      {Array.from({ length: SKELETON_ROWS }, function (_, i) {
-        return (
-          <div key={i} className="gf-skel-row" style={{ height: height }}>
-            <div className="gf-skel-line" style={{ width: '62%' }} />
-            <div className="gf-skel-line" style={{ width: '34%' }} />
-            {digest ? <div className="gf-skel-line" style={{ width: '88%' }} /> : null}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
 function leavingOf(index: number, finishedSet: Set<string>, groupFloor: number[], entries: Entry[]): boolean {
   if (!finishedSet.size) return false
   const floor = groupFloor[index]
@@ -387,13 +332,16 @@ function leavingOf(index: number, finishedSet: Set<string>, groupFloor: number[]
  * @param props.controller - its commands.
  * @param props.t - the translate seat.
  * @param props.onHeight - receives the measured height, in whole pixels.
+ * @param props.rowInView - whether the row it hangs off is on screen, which is
+ *   what decides if the bar has to name the piece for it.
  */
-function InlineArticle({ itemId, state, controller, t, onHeight }: {
+function InlineArticle({ itemId, state, controller, t, onHeight, rowInView }: {
   itemId: string
   state: ClientState
   controller: Controller
   t: Translate
   onHeight: (id: string, height: number) => void
+  rowInView: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(function () {
@@ -412,7 +360,7 @@ function InlineArticle({ itemId, state, controller, t, onHeight }: {
   }, [itemId, onHeight])
   return (
     <div className="gf-article-slot" ref={ref}>
-      <Article state={state} controller={controller} t={t} />
+      <Article state={state} controller={controller} t={t} rowInView={rowInView} />
     </div>
   )
 }
@@ -430,6 +378,9 @@ export function listRowsOf(input: {
   pendingUnsub: string | null
   onPending: (id: string | null) => void
   showDigest: boolean
+  /** Whether the row the open article hangs off is on screen: the bar names the
+   *  piece only when that row cannot. */
+  rowInView: boolean
   onArticleHeight: (id: string, height: number) => void
 }): ReactNode[] {
   return input.slice.map(function (entry, offset) {
@@ -443,6 +394,7 @@ export function listRowsOf(input: {
           controller={input.controller}
           t={input.t}
           onHeight={input.onArticleHeight}
+          rowInView={input.rowInView}
         />
       )
     }
@@ -535,43 +487,6 @@ export function bandParts(
     trail: Math.max(0, total - (offsets[band.end] || total)),
     pinned: band.headerIndex === null ? undefined : entries[band.headerIndex],
   }
-}
-
-export function placeholderOf({ state, count, paneClass, header, t, rowH, digest }: {
-  state: ClientState
-  count: number
-  paneClass: string
-  header: ReactNode
-  t: Translate
-  rowH: number
-  digest: boolean
-}): ReactNode | null {
-  if (state.status === 'loading' && !state.items.length) {
-    return <ListPlaceholder className={paneClass} header={header} t={t} rowH={rowH} digest={digest} loading />
-  }
-  if (state.status === 'error' && !state.items.length) {
-    return (
-      <ListPlaceholder
-        className={paneClass}
-        header={header}
-        t={t}
-        rowH={rowH}
-        digest={digest}
-        hint={state.error || t('status.error')}
-      />
-    )
-  }
-  if (count) return null
-  return (
-    <ListPlaceholder
-      className={paneClass}
-      header={header}
-      t={t}
-      rowH={rowH}
-      digest={digest}
-      hint={state.items.length ? t('empty.nothing') : t('empty.noItems')}
-    />
-  )
 }
 
 export function ListBody({

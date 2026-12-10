@@ -6,7 +6,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { finish, ok } from './harness.mjs'
-import { appendMarks, compactMarks, foldMarks, readMarks, writeMarks } from '../lib/host/marks.js'
+import {
+  appendMarks, compactMarks, foldMarks, foldMarksWithTimes, readMarks, writeFold,
+} from '../lib/host/marks.js'
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'gitfeed-marks-'))
 const file = path.join(dir, 'marks.ndjson')
@@ -77,7 +79,7 @@ ok(starred === 1 && unstarred === 1, 'a star and an unstar are both lines', [sta
 const afterStar = foldMarks(lines().map((line) => JSON.parse(line)))
 ok(!afterStar.starred.has('x'), 'and unstarring wins by time', afterStar)
 
-// --- compaction keeps one line per id, with both fields, and changes no state ---
+// --- compaction keeps the winning line's time and changes no state ---
 put([
   { id: 'a', read: true, at: '2026-12-08T01:00:00.000Z' },
   { id: 'b', read: true, at: '2026-12-08T01:00:00.000Z' },
@@ -92,8 +94,11 @@ ok(compacted.some(function (row) { return row.id === 'b' && row.read === false }
   'including the id that is off, which is what stops a stale line winning later', compacted)
 const folded = foldMarks(compacted)
 ok(ids(folded.read) === 'a' && ids(folded.starred) === 'c', 'and the state it describes is unchanged', folded)
-ok(compacted.every(function (row) { return typeof row.read === 'boolean' && typeof row.starred === 'boolean' }),
-  'every line now names both fields', compacted)
+ok(compacted.every(function (row) {
+  return typeof row.read === 'boolean' !== (typeof row.starred === 'boolean')
+}), 'each line names the one field it moved', compacted)
+ok(compacted.find(function (row) { return row.id === 'b' && row.read === false }).at === '2026-12-08T07:00:00.000Z',
+  'a compacted line keeps the time of the event that won, not the time of the rewrite', compacted)
 ok(await compactMarks(file) === 0, 'compacting a log with nothing to fold writes nothing')
 
 // --- a stale line merged beside a compacted one loses on time ---
@@ -104,13 +109,27 @@ const merged = compacted.concat([{ id: 'b', read: true, at: staleAt }])
 ok(ids(foldMarks(merged).read) === 'a',
   'a stale mark merged in after the fold does not resurrect the id', foldMarks(merged).read)
 
-// --- a state can be written whole, which is what the migration does ---
+// The rewrite must not become an event of its own: an unmark written on another
+// machine after the folded read still wins when it is merged in later. Stamping
+// the kept lines with the compaction's clock would have made the read look newer
+// than any unmark made before the compaction ran.
+const recentUnmark = new Date(Date.now() - 3600000).toISOString()
+const mergedUnmark = compacted.concat([{ id: 'a', read: false, at: recentUnmark }])
+ok(!foldMarks(mergedUnmark).read.has('a'),
+  'an unmark merged after the compaction still wins, because the kept line kept its own time',
+  [...foldMarks(mergedUnmark).read])
+
+// --- a fold can be written whole, which is what the migration does ---
 put([])
-await writeMarks(file, { read: new Set(['m']), starred: new Set(['n']), known: new Set(['m', 'n']) }, '2026-12-08T09:00:00.000Z')
+await writeFold(file, foldMarksWithTimes([
+  { id: 'm', read: true, at: '2026-12-08T09:00:00.000Z' },
+  { id: 'n', starred: false, at: '2026-12-08T09:00:00.000Z' },
+]))
 const written = lines().map((line) => JSON.parse(line))
-ok(written.length === 2, 'one line per id the state names', written.length)
-ok(written.every(function (row) { return typeof row.read === 'boolean' && typeof row.starred === 'boolean' }),
-  'with both fields on every line', written)
+ok(written.length === 2, 'one line per field the fold knows', written.length)
+ok(written.every(function (row) {
+  return typeof row.read === 'boolean' || typeof row.starred === 'boolean'
+}), 'each naming the field it moves', written)
 
 rmSync(dir, { recursive: true, force: true })
 finish()

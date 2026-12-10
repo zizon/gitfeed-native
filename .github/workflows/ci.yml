@@ -44,3 +44,8 @@ jobs:
         run: pnpm lint
       - name: test
         run: pnpm test
+      # The loader envelope is what an install actually runs: a `files` list that
+      # dropped the CLI or the client bundle must fail here, not on the tag that
+      # publishes it. One script, shared with the release workflow.
+      - name: package check
+        run: node scripts/pack-check.mjs

@@ -13,9 +13,23 @@
 import { randomBytes } from 'node:crypto'
 import { readFile, mkdir, open, readdir, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
+import { warn } from './log.js'
 
 export async function ensureDir(dir: string): Promise<void> {
   await mkdir(dir, { recursive: true })
+}
+
+/**
+ * The shard one item belongs to: its calendar month, `YYYY-MM`.
+ *
+ * The fetcher, the repair queue and the test fixtures all name shards this way,
+ * so the rule lives in one function rather than in the `slice(0, 7)` that each
+ * of them used to write.
+ * @param date - the item's ISO timestamp.
+ * @returns the shard's name, without the extension.
+ */
+export function itemMonth(date: string): string {
+  return date.slice(0, 7)
 }
 
 export async function readJson<T>(file: string, fallback: T): Promise<T> {
@@ -69,10 +83,13 @@ function serialized<T>(file: string, task: () => Promise<T>): Promise<T> {
   // asked for it, so the tail carries no outcome of its own.
   const tail = run.then(chainStep, chainStep)
   queues.set(file, tail)
-  void tail.then(forget, forget)
+  // Forgotten once it is the tail: a later write may have chained on, and its
+  // entry is the one the map must keep.
+  const settle = function (): void {
+    if (queues.get(file) === tail) queues.delete(file)
+  }
+  void tail.then(settle, settle)
   return run
-
-  function forget(): void { /* the queue is forgotten, not reported */ }
 }
 
 /** A chain step whose result is answered elsewhere. */
@@ -120,7 +137,7 @@ export function writeJson(file: string, value: unknown): Promise<void> {
  *   re-read of the same file is not.
  * @returns the rows, and how many lines were dropped.
  */
-async function parseNdjson(file: string, warn = true): Promise<{ rows: unknown[]; dropped: number }> {
+async function parseNdjson(file: string, announce = true): Promise<{ rows: unknown[]; dropped: number }> {
   let raw
   try {
     raw = await readFile(file, 'utf8')
@@ -145,7 +162,7 @@ async function parseNdjson(file: string, warn = true): Promise<{ rows: unknown[]
       // A half-written line should never take the whole reader down — but it is
       // still data this reader is not getting, so it is said out loud rather
       // than dropped in silence.
-      if (warn) console.warn(`gitfeed: ${file}:${i + 1} is not a readable row; skipped`)
+      if (announce) warn(`gitfeed: ${file}:${i + 1} is not a readable row; skipped`)
     }
   }
   return { rows: rows, dropped: dropped }
@@ -186,10 +203,10 @@ async function repairFile(file: string): Promise<void> {
       const again = await parseNdjson(file, false)
       if (again.dropped === 0) return
       await writeAtomic(file, ndjsonText(again.rows))
-      console.warn(`gitfeed: ${file} repaired: ${again.dropped} unreadable line(s) dropped, ${again.rows.length} kept`)
+      warn(`gitfeed: ${file} repaired: ${again.dropped} unreadable line(s) dropped, ${again.rows.length} kept`)
     })
   } catch (err) {
-    console.warn(`gitfeed: ${file} could not be repaired (${(err as Error).message}); its unreadable lines stay`)
+    warn(`gitfeed: ${file} could not be repaired (${(err as Error).message}); its unreadable lines stay`)
   }
 }
 

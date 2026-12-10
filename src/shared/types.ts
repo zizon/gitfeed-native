@@ -86,6 +86,11 @@ export interface FeedEntry {
   url: string
   title?: string | null
   folder?: string | null
+  /**
+   * Switched off by hand in `feeds.json`: kept in the list and in the archive,
+   * never fetched. There is no surface for it, so it is a data-file switch the
+   * docs describe rather than a preference.
+   */
   disabled?: boolean
   /** `custom` reads this entry through a script; absent means an RSS/Atom feed. */
   type?: string

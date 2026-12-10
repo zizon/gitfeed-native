@@ -24,7 +24,7 @@ function errorMessage(text: string): string {
 
 /**
    * Publish one complete item model with the facts that came with it. Both the
-   * HTTP load and the rec.stream's first frame end here, so a surface cannot tell
+   * HTTP load and the stream's first frame end here, so a surface cannot tell
    * which of them delivered its rows.
    * @param items - the rows of the model.
    * @param payload - the marks and facts sent beside them.
@@ -104,7 +104,7 @@ function commitModel(rec: TransportRecord,
 }
 
 /**
-   * Apply the whole state the rec.stream sends a surface that holds no revision it
+   * Apply the whole state the stream sends a surface that holds no revision it
    * can extend, or whose revision the Host no longer has.
    */
 function applyWelcome(rec: TransportRecord, frame: StreamWelcome): void {
@@ -254,7 +254,7 @@ export function closeStream(rec: TransportRecord): void {
 }
 
 /**
-   * Try the rec.stream again later, after it could not be opened. A Host that was
+   * Try the stream again later, after it could not be opened. A Host that was
    * restarted mid-session starts serving it again; a Host that never will costs
    * one attempt a minute.
    */
@@ -267,20 +267,32 @@ function retryStream(rec: TransportRecord, delayMs: number): void {
 }
 
 /**
-   * The rec.stream could not carry the state. With no second path, the reader says
+   * The stream could not carry the state. With no second path, the reader says
    * what is wrong where it can be seen: on the empty pane before the first
    * frame, as a banner after it.
+   *
+   * A first load has nothing to protect: the pane itself is replaced by the
+   * reason. Once the reader has rows, the pane cannot say it — the archive is
+   * still readable — so the toast reports the moment and the banner keeps the
+   * fact in front of the reader until a frame proves the stream is carrying
+   * state again (both frame handlers clear it).
    * @param message - why; the generic "not connected" text when empty.
    */
 function streamFailed(rec: TransportRecord, message: string): void {
   rec.streaming = false
   const text = message || rec.t('status.offline')
-  if (dataOf(rec).loadedOnce) rec.ports.toast(text, true)
-  else rec.ports.setData({ status: 'error', error: text })
+  if (!dataOf(rec).loadedOnce) {
+    rec.ports.setData({ status: 'error', error: text })
+    return
+  }
+  rec.ports.toast(text, true)
+  // A retry that fails the same way says the same thing: one published banner
+  // per message, not a republish every attempt.
+  if (dataOf(rec).loadError !== text) rec.ports.setData({ loadError: text })
 }
 
 /**
-   * Replace the rec.stream. The reader has no state request to make, so getting its
+   * Replace the stream. The reader has no state request to make, so getting its
    * state again means reconnecting; a surface that is already rec.streaming can use
    * it to ask for a fresh whole state (the Retry button after a Host restart).
    */
@@ -291,14 +303,14 @@ export function reconnect(rec: TransportRecord): void {
 }
 
 /**
-   * Open the surface's rec.stream. This is the only path: the Host sends the whole
+   * Open the surface's stream. This is the only path: the Host sends the whole
    * state once and then only what changed, and a page whose client bundle is
    * newer than the running Host says so instead of showing an empty list.
    */
 export function openStream(rec: TransportRecord): void {
   closeStream(rec)
   rec.streamAttempts = 0
-  // The rec.stream starts over: its first frame is the state this surface will
+  // The stream starts over: its first frame is the state this surface will
   // hold, not a change to the one it had.
   rec.firstFrame = true
   if (!dataOf(rec).loadedOnce && dataOf(rec).status !== 'error') rec.ports.setData({ status: 'loading' })
@@ -333,7 +345,7 @@ export function openStream(rec: TransportRecord): void {
       return
     }
     // A transport failure. The browser's own retry gets a few chances, then
-    // the rec.stream is given up for a while: a Host that has not been restarted
+    // the stream is given up for a while: a Host that has not been restarted
     // has no such route, and hammering it every few seconds helps nobody.
     rec.streaming = false
     rec.streamAttempts += 1
