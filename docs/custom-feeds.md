@@ -134,44 +134,69 @@ The fetcher then applies the feed rules to the returned items:
 
 ## Worked example: Google Research publications
 
-The publication list has no feed and no API: one page of cards.
+The publication list has no feed and no API: one page of cards, and a card is a
+title, a link and an author — no summary at all. The card's link is not the paper
+either: it is the paper's own page on `research.google`, which carries the
+abstract and sometimes a link to arXiv.
 [`examples/google-research.mjs`](../examples/google-research.mjs) is the whole
 script — copy it into `~/gitfeed/sources/`, declare the entry above, Refresh.
 
+The listing comes first, one item per card:
+
 ```js
-export default async function (input) {
-  const answer = await input.fetch(input.url, { signal: input.signal })
-  if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
-  const html = await answer.text()
+const cards = html
+  .split('<div class="row-card">')
+  .slice(1)
+  .map(function (chunk) {
+    const title = /<a class="row-card__heading[^>]*>([\s\S]*?)<\/a>/.exec(chunk)
+    const href = /<a class="row-card__heading[^>]*href=("[^"]*"|[^\s>]+)/.exec(chunk)
+    if (!title || !href) return null
+    return {
+      title: text(title[1]),
+      link: new URL(href[1].replace(/^"|"$/g, ''), input.url).href,
+      author: author ? text(author[1]) : '',
+    }
+  })
+  .filter(Boolean)
+if (cards.length === 0) throw new Error('no publication cards on the page')
+```
 
-  const cards = html
-    .split('<div class="row-card">')
-    .slice(1)
-    .map(function (chunk) {
-      const title = /<a class="row-card__heading[^>]*>([\s\S]*?)<\/a>/.exec(chunk)
-      const href = /<a class="row-card__heading[^>]*href=("[^"]*"|[^\s>]+)/.exec(chunk)
-      const author = /<div class="row-card__subheading__item small-text">([\s\S]*?)<\/div>/.exec(chunk)
-      if (!title || !href) return null
-      return {
-        title: text(title[1]),
-        link: new URL(href[1].replace(/^"|"$/g, ''), input.url).href,
-        author: author ? text(author[1]) : '',
+Then the part that makes the list worth reading: one request per card, for the
+abstract, with the arXiv address appended when the page offers one.
+
+```js
+/** Card link to the summary built from its page, kept across refreshes. */
+const memo = new Map()
+
+async function enrich(input, cards) {
+  const missing = cards.filter(function (card) { return !memo.has(card.link) })
+  for (let at = 0; at < missing.length; at += CONCURRENCY) {
+    await Promise.all(missing.slice(at, at + CONCURRENCY).map(async function (card) {
+      try {
+        memo.set(card.link, summaryOf(await get(input, card.link)))
+      } catch {
+        // The list parsed, so this is one paper's page missing, not the feed's.
+        // Nothing is remembered: the next refresh asks again.
       }
-    })
-    .filter(Boolean)
-
-  if (cards.length === 0) throw new Error('no publication cards on the page')
-  return { title: 'Google Research — Publications', siteUrl: 'https://research.google/pubs/', items: cards }
-}
-
-function text(html) {
-  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+    }))
+  }
+  for (const card of cards) {
+    const summary = memo.get(card.link)
+    if (summary) card.summary = summary
+  }
+  while (memo.size > MEMO_LIMIT) memo.delete(memo.keys().next().value)
 }
 ```
 
-Fifteen papers per fetch — the page's current list — each with its title, canonical
-link, and first author.
-The cards carry no date, so items are dated by first sighting.
+The memo is the affordability argument, and it is not specific to this page: the
+loader imports a script by its modification time, so an unchanged file is one
+module instance for the life of the process. Module state therefore survives
+between refreshes, and a restart pays one pass. A page that misses is left out of
+the memo on purpose, so the next refresh asks for it again.
+
+Fifteen papers per fetch — the page's current list — each with its title,
+canonical link, first author, and the paper's own abstract. The cards carry no
+date, so items are dated by first sighting.
 
 ## A JSON API, and being polite about it
 
@@ -205,8 +230,9 @@ stored validator survives for the next round.
 ### When the listing is not the text
 
 Some sources give a list of headlines and one page per item. Ask for both, but
-budget the second: the script runs on every refresh, so the bodies are paid for
-again each time. `sources/dapenti-channel.mjs` in the data repository is the
+budget the second: the script runs on every refresh, so either memoise the pages
+in module state (the worked example above is the same argument at one request per
+card) or bound the pass by a deadline. `sources/dapenti-channel.mjs` in the data repository is the
 working shape — a JSON channel listing, then one article page per issue, each
 with its own `AbortSignal.timeout`, and the whole pass bounded by a deadline
 inside the fetch deadline. A page that misses leaves its item on the site's
@@ -239,7 +265,8 @@ The `custom-feeds` skill (registered with the plugin; `skill: false` turns it
 off) is the guide an agent loads before writing one: the loop, the interface, the
 rules that matter — throw on a mismatch, pass `signal`, keep the script inside
 `data root` — and the failure modes. It points at the worked examples in
-`examples/`, which are the same forty-line shape.
+`examples/`: the listing half is about forty lines, and the page-per-card half is
+what makes the abstract affordable.
 
 The point of `check` running outside a subscription is that a wrong script never
 becomes a red row: the feedback is one tool call, with the script's own error

@@ -95,14 +95,19 @@ export default async function (input) {
 
 `examples/google-research.mjs` in the plugin repository reads the Google
 Research publication list — a page of `<div class="row-card">` cards with no
-feed — and returns fifteen items with titles, canonical links, and first
-authors. The live data repository has six more: Microsoft Research's paged
+feed — and returns fifteen items with titles, canonical links, first authors,
+and each paper's abstract fetched from its own page. The pages are memoised in
+module state, which is the general answer to "one request per item": the loader
+imports a script by its modification time, so an unchanged file is one module
+instance for the life of the process. The live data repository has six more:
+Microsoft Research's paged
 index, Amazon Science, Anthropic's research listing, OpenAI's news feed
 filtered to its research categories, Meta's papers through OpenAlex, and
 喷嚏网's 图卦 channel — the last a different shape, a JSON listing plus one page
 per issue, which is what a source owes you when the listing carries only a
 snippet and the text is the point. Read one of those before writing a new one;
-the publication ones are all about forty lines.
+the publication ones are all about forty lines, and the Google one adds a
+second half — a page per card — that is close to another forty.
 
 ## Troubleshooting
 

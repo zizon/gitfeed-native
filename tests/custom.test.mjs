@@ -64,6 +64,21 @@ function writeScript(root, name, source) {
   return file
 }
 
+/**
+ * One paper's page, the shape `research.google` serves: an Abstract heading, one
+ * column of prose, and a link to arXiv when the paper is on it.
+ * @param {string} abstract - the prose between the heading and the section's end.
+ * @param {string} arxiv - an arXiv id, or nothing for a page that has none.
+ * @returns {object} a stub page.
+ */
+function paperPage(abstract, arxiv) {
+  const link = arxiv ? `<a class="glue-button" href="https://arxiv.org/abs/${arxiv}">Download</a>` : ''
+  return {
+    body: `<html><body><section><h2>Abstract</h2><p>${abstract}</p>${link}</section></body></html>`,
+    headers: { 'content-type': 'text/html' },
+  }
+}
+
 const PUB_ENTRY = {
   id: 'research-google-pubs',
   url: 'https://research.google/pubs/',
@@ -73,17 +88,29 @@ const PUB_ENTRY = {
   script: 'sources/google-research.mjs',
 }
 
-// 1. The worked example: one script, one page, the same items a feed would give.
+// 1. The worked example: a listing, then one page per card for the abstract.
 {
   const root = makeDataRoot({ feeds: [PUB_ENTRY] })
   writeScript(root, 'sources/google-research.mjs', readFileSync(PUBS_SCRIPT, 'utf8'))
-  const calls = stub({ 'https://research.google/pubs/': { body: PUBS_HTML, headers: { 'content-type': 'text/html' } } })
+  const androidPage = 'https://research.google/pubs/when-android-apps-request-location-with-a-reason-a-developer-study-and-user-behavior-experiment/'
+  const surveyPage = 'https://research.google/pubs/a-3d-scene-graphs-survey-open-challenges-and-future-directions/'
+  const calls = stub({
+    'https://research.google/pubs/': { body: PUBS_HTML, headers: { 'content-type': 'text/html' } },
+    [androidPage]: paperPage('Location reasons change what people think the permission is for.', '2601.01234'),
+    [surveyPage]: paperPage('A survey of the 3D scene graph literature, open challenges included.', ''),
+  })
   const result = await runFetch({ root: root })
   const rows = rowsOf(root)
   const android = rows.find(function (row) { return row.link.indexOf('when-android-apps-request-location') !== -1 })
   const survey = rows.find(function (row) { return row.link.indexOf('a-3d-scene-graphs-survey') !== -1 })
   ok(result.fresh === 2, 'a custom feed archives what its script returned', result.summary)
-  ok(calls.length === 1 && calls[0].url === 'https://research.google/pubs/', 'the script is the only one making requests', calls.map(function (call) { return call.url }))
+  ok(calls.length === 3 && calls[0].url === 'https://research.google/pubs/',
+    'the listing, then one page per card', calls.map(function (call) { return call.url }))
+  ok(calls.filter(function (call) { return call.url === androidPage }).length === 1, 'and each card page once')
+  ok(!!android && /location reasons change/i.test(android.summary), 'the card page gives the item its abstract', android && android.summary)
+  ok(!!android && /arXiv:2601\.01234/.test(android.summary), 'and its arXiv address when the page offers one')
+  ok(!!survey && /3D scene graph literature/i.test(survey.summary) && !/arXiv:/.test(survey.summary),
+    'a page without one contributes the abstract alone', survey && survey.summary)
   ok(!!android && android.title.indexOf('When Android Apps Request Location') === 0, 'the script decides the title', android && android.title)
   ok(!!android && android.link === 'https://research.google/pubs/when-android-apps-request-location-with-a-reason-a-developer-study-and-user-behavior-experiment/', 'and the link', android && android.link)
   ok(!!android && android.author === 'Alex Berke', 'and the author', android && android.author)
@@ -96,6 +123,7 @@ const PUB_ENTRY = {
   ok(!!newest && newest.link.indexOf('when-android-apps-request-location') !== -1, 'page order survives as newest-first', newest && newest.link)
   const again = await runFetch({ root: root })
   ok(again.fresh === 0, 'a second run adds nothing', again.summary)
+  ok(calls.length === 4, 'and asks only for the listing, the pages being memoised', calls.map(function (call) { return call.url }))
   ok(rowsOf(root).length === 2, 'the archive keeps one row per link', rowsOf(root).length)
   removeRoot(root)
 }
