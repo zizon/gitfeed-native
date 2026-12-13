@@ -135,11 +135,12 @@ Which row is open is not remembered between visits: the list starts closed.
 The package needs the Node range the Harness itself runs on —
 `^24.22.3 || >=26.13.1` — which is the one `engines` declares.
 
-The package declares `engines.dsh: ^0.2.3-alpha.3`; why that is the floor, and
-what the Host still adapts to below it, is in
+The package declares `engines.dsh: ^0.3.0-rc.1`; why that is the floor, and
+what the Host still adapts to inside it, is in
 [engineering](docs/engineering.md#harness-compatibility). A Harness older than
-the floor keeps working with the previous `3.9.x` line: the plugin manager
-refuses this one there instead of loading a Client the Host cannot answer.
+the floor keeps working with the previous line — `3.13.4` is the last release
+for a 0.2.x Host: the plugin manager refuses this one there instead of loading a
+Client the Host cannot answer.
 
 Harness installs the bundle the same way it installs any external plugin:
 `plugin_manager` with a package spec, or **Plugins → Add source** in the Web UI.
@@ -252,7 +253,7 @@ Either way the data root is untouched.
 ### Harness compatibility
 
 The plugin runs inside the user's Harness, and the two move separately.
-`engines.dsh` is `^0.2.3-alpha.3`, for the reasons in
+`engines.dsh` is `^0.3.0-rc.1`, for the reasons in
 [engineering](docs/engineering.md#harness-compatibility). Inside that floor the
 plugin asks what the running generation actually offers instead of assuming one
 release's shape:

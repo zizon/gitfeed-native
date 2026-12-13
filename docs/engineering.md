@@ -211,14 +211,21 @@ a file that outgrows it splits along the seams the steps already have.
 
 ## Harness compatibility
 
-The package declares `engines.dsh: ^0.2.3-alpha.3`, copied from the running
-Harness. That release moved the Web client to React 19 and turned `ui-slots`,
-`ui-primitives`, and `ui-dockkit` into immediately loaded plugin rows, so it
-is the first release the Client can run on: React 18 would not render its
-elements, and the dynamic rows answer the bundle's module requests. The Host
-admission path still handles the pre-0.2.2 generation (Connection's
-`requestRejection`) and the newer one (the web server authenticates before the
-handler); the React floor, not admission, is the binding constraint.
+The package declares `engines.dsh: ^0.3.0-rc.1`, copied from the running
+Harness. The floor is a build fact rather than a migration: the Client compiles
+against that release's `@deepseek-ai/dsh-client-ui-primitives` and
+`@deepseek-ai/dsh-client-store`, so a Host answering those modules with older
+rows is not a Host this build was checked on. The 0.3.0 upgrade guides were read
+against the plugin's surfaces and none changes one — `exec-host-rename` renames
+`ToolDefinition.environment` to `host`, and neither of the two tool definitions
+declares an execution environment; the Host services the row injects
+(`webServer`, `timer`, `tools`, `settings`, `systemPrompt`, `skills`) and the
+Client's (`slots`, `locale`, `sidebarRightTabs`, `sidebarRight`) keep their
+names. A Harness below the floor is served by the previous line — `3.13.4` is
+the last release for a 0.2.x Host, and the plugin manager refuses this one
+there. Inside the floor the Host admission path still handles both generations:
+Connection's `requestRejection` before 0.2.2, the web server's authentication
+from 0.2.2 on.
 
 ## Release
 
