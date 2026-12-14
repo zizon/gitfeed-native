@@ -15,7 +15,6 @@
 
 import { AT_TOP } from './constants.js'
 import type { Entry } from './derive.js'
-import type { Filter } from './types.js'
 
 /**
  * The entry whose band contains `y`; `y` past the end returns one past the last
@@ -59,33 +58,6 @@ export function groupFloorOf(entries: readonly Entry[]): number[] {
   for (let i = 0; i < entries.length; i++) {
     if (entries[i].kind === 'group') owner = i
     out[i] = owner
-  }
-  return out
-}
-
-/**
- * Rows above the mounted band the reader has already read. They were kept on
- * screen only so the list would not move under the pointer; the scroll anchor
- * holds that position now, and a flat list has no section to release them.
- * @param entries - the flattened list entries.
- * @param start - the first entry the band mounts.
- * @param read - the read set.
- * @returns the ids of the read rows above the band, in archive order.
- *
- * A row the open article hangs off is a candidate like any other: what keeps it
- * listed is its own reason (see `kept` in the derivation), not the pointer's
- * keep this releases, so letting go of that keep cannot take the article with
- * it.
- */
-export function settledAbove(
-  entries: readonly Entry[], start: number, read: ReadonlySet<string>,
-): string[] {
-  const out: string[] = []
-  const end = Math.min(start, entries.length)
-  for (let i = 0; i < end; i++) {
-    const entry = entries[i]
-    if (entry.kind !== 'row' || !read.has(entry.item.id)) continue
-    out.push(entry.item.id)
   }
   return out
 }
@@ -422,17 +394,13 @@ export type PassWrite =
   | { kind: 'releaseHeld' }
   /** Close the open article: its block is no longer in the window. */
   | { kind: 'closeArticle' }
-  /** Let go of read rows the band left behind, in one batch. */
-  | { kind: 'trim'; ids: string[] }
-  /** Mark the rows the scroll read, keeping them listed. */
+  /** Mark the rows the scroll read; a read row leaves the Unread list at once. */
   | { kind: 'mark'; ids: string[] }
 
 /** Everything one pass decides from: the entries, the window, and the reader. */
 export interface PassInput {
   entries: readonly Entry[]
   offsets: readonly number[]
-  groupFloor: readonly number[]
-  groupBy: string
   /** Row id to its entry index, for the rows the list still holds. */
   itemIndex: ReadonlyMap<string, number>
   /** The offset the pass answers for. */
@@ -442,7 +410,6 @@ export interface PassInput {
   /** Why the pass is running. */
   cause: PassCause
   read: ReadonlySet<string>
-  filter: Filter
   /** Whether scrolling marks rows read, from the reader's preferences. */
   markOnScroll: boolean
   /** Whether the reader has left the top since a refresh held rows for it. */
@@ -451,8 +418,6 @@ export interface PassInput {
   seen: ReadonlyMap<string, number>
   /** Now, on the same clock as `seen`. */
   now: number
-  /** How many settled rows a batch releases at once. */
-  trimAt: number
 }
 
 /** What one pass decided: the writes it asks for, and the state it leaves. */
@@ -465,12 +430,10 @@ export interface PassPlan {
    * the rest to the rebuild instead of carrying on.
    *
    * The writes are not coalesced, and are not meant to be: ids survive a
-   * rebuild, positions do not. A close and a trim are decided from the offsets
-   * they were handed, so applying both would answer the second from a list the
-   * first replaced; and a mark takes its keep from the list as it stands, so
-   * applying it beside a trim would re-keep the row the trim just released. One
-   * acting write per pass is what keeps every decision's inputs true when it
-   * runs; the rest is the rebuild's pass, one frame later.
+   * rebuild, positions do not. A close is decided from the offsets it was
+   * handed, so applying both it and a mark would answer the mark from a list the
+   * close replaced. One acting write per pass is what keeps every decision's
+   * inputs true when it runs; the rest is the rebuild's pass, one frame later.
    */
   writes: PassWrite[]
   /** The dwell clock the pass leaves when nothing writes. */
@@ -487,8 +450,8 @@ export interface PassPlan {
  * and the order of the decisions is the order they are written here rather than
  * the order evidence happened to accumulate in the component. It is the reader's
  * order: land what a refresh held back when they come back to the top, close a
- * piece they have scrolled away from, let go of the rows the band left behind,
- * and only then count the rows the scroll read.
+ * piece they have scrolled away from, and only then count the rows the scroll
+ * read.
  *
  * A plan, not a log: nothing here is written down, no plan is replayed, and the
  * clock and latch come back as this pass leaves them rather than as records a
@@ -516,19 +479,6 @@ export function passOf(input: PassInput): PassPlan {
     && articleOutOfBand(input.entries, input.offsets, input.top, input.height) !== null) {
     writes.push({ kind: 'closeArticle' })
   }
-  // Rows above the band that were read on the way here were kept only so the
-  // list would not move; the anchor holds the position now, and a flat list has
-  // no section to fade them out, so the band is what lets them go.
-  if (input.filter === 'unread') {
-    const band = windowOf({
-      entries: input.entries, offsets: input.offsets, groupFloor: input.groupFloor,
-      top: input.top, height: input.height, groupBy: input.groupBy,
-    })
-    // The row the open article hangs off is held: it is above the band while the
-    // piece is being read, and releasing it would take the article with it.
-    const settled = settledAbove(input.entries, band.start, input.read)
-    if (settled.length >= input.trimAt) writes.push({ kind: 'trim', ids: settled })
-  }
   // A row counts as read once it has been on screen long enough to be seen and
   // the viewport has scrolled past it; with the preference off, nothing is timed
   // and nothing is marked, and the clock goes with the preference.
@@ -549,8 +499,10 @@ export function passOf(input: PassInput): PassPlan {
   })
   for (const row of reads.entering) seen.set(row[0], row[1])
   for (const id of reads.leaving) seen.delete(id)
-  // Implicit marks keep their rows: a row must not vanish from under the
-  // pointer. The section releases them once it has nothing unread left.
+  // The rows the scroll read are above the viewport by the time a pass decides
+  // it (see {@link scrollReads}), so marking them takes them out of the Unread
+  // list without the reader seeing anything leave: the anchor holds the row
+  // under the top edge where it was.
   if (reads.readIds.length) writes.push({ kind: 'mark', ids: reads.readIds })
   return { writes: writes, seen: seen, leftTop: leftTop }
 }

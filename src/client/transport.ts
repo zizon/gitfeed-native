@@ -24,7 +24,6 @@ export function createTransport(ports: TransportPorts): Transport {
     t: ports.t,
     pendingRead: new Set<string>(),
     pendingUnread: new Set<string>(),
-    stickyRead: new StampedSet(),
     heldArrivals: new StampedSet(),
     firstFrame: true,
     flushTimer: null,
@@ -43,7 +42,7 @@ export function createTransport(ports: TransportPorts): Transport {
     reconnect: function () { reconnect(record) },
     search: function (query, signal) { return search(query, signal) },
     body: function (id, signal) { return body(id, signal) },
-    mark: function (ids, value, shown) { return mark(record, ids, value, shown) },
+    mark: function (ids, value) { return mark(record, ids, value) },
     star: function (id, on) { return star(id, on) },
     attention: function (kind, item, feed) { attention(kind, item, feed) },
     addFeed: function (url, folder) { return addFeed(record, url, folder) },
@@ -55,18 +54,11 @@ export function createTransport(ports: TransportPorts): Transport {
     mount: function () { mount(record) },
     unmount: function () { unmount(record) },
     dispose: function () { dispose(record) },
-    clearSticky: function () { if (record.stickyRead.size) record.stickyRead.clear() },
     releaseHeld: function () { return releaseRows(record) },
-    release: function (ids: readonly string[]): boolean {
-      let changed = false
-      for (const id of ids) if (record.stickyRead.delete(id)) changed = true
-      return changed
-    },
-    get sticky() { return record.stickyRead },
     get held() { return record.heldArrivals },
-    // Both sets decide which rows the list shows, so the list's cache key moves
-    // with every change to either of them.
-    rowStamp: function () { return record.stickyRead.stamp + record.heldArrivals.stamp },
+    // The held set decides which rows the list shows, so the list's cache key
+    // moves with every change to it.
+    rowStamp: function () { return record.heldArrivals.stamp },
   }
 }
 
@@ -159,10 +151,8 @@ function flushMarks(rec: TransportRecord): void {
    * Apply one mark locally and queue it for the Host.
    * @param ids item ids, already validated by the caller.
    * @param value target state.
-   * @param shown the rows on screen when an implicit mark keeps them; null when
-   * the mark should drop them.
    */
-function mark(rec: TransportRecord, ids: string[], value: boolean, shown: ReadonlySet<string> | null): Promise<void> {
+function mark(rec: TransportRecord, ids: string[], value: boolean): Promise<void> {
   const read = new Set(dataOf(rec).read)
   for (const id of ids) {
     if (value) read.add(id)
@@ -170,18 +160,14 @@ function mark(rec: TransportRecord, ids: string[], value: boolean, shown: Readon
     if (value) {
       rec.pendingRead.add(id)
       rec.pendingUnread.delete(id)
-      if (shown) {
-        if (shown.has(id)) rec.stickyRead.add(id)
-      } else {
-        rec.stickyRead.delete(id)
-      }
     } else {
       rec.pendingUnread.add(id)
       rec.pendingRead.delete(id)
-      rec.stickyRead.delete(id)
     }
   }
-  rec.ports.setData({ read: read })
+  // The read set is what the list filters by, so a mark is a new list: the epoch
+  // moves with it, in the same published snapshot, and the rows rebuild once.
+  rec.ports.commit({ read: read }, { listEpoch: uiOf(rec).listEpoch + 1 })
   if (!rec.flushTimer) rec.flushTimer = setTimeout(function () { flushMarks(rec) }, 350)
   return new Promise(function (resolve, reject) {
     rec.markWaiters.push({ resolve: resolve, reject: reject })

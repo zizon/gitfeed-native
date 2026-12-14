@@ -30,7 +30,6 @@ if (esbuild === undefined) {
     ])
     const {
       entriesOf,
-      exhaustedGroups,
       feedFolder,
       feedTitle,
       folderNames,
@@ -57,12 +56,9 @@ if (esbuild === undefined) {
       row('b2', 'feed-b', 'Fourth post', 'closing note'),
     ]
     const none = new Set()
-    // The kept map is what the controller builds: the pointer's keep, and the
-    // article's. The helper takes the two raw facts so a case can say either one.
+    // `current` is what the controller hands the view: the row the open article
+    // hangs off, which is the one row a filter may not take away.
     function view(patch) {
-      const kept = new Map()
-      for (const id of patch?.stickyRead || []) kept.set(id, 'pointer')
-      if (patch?.current) kept.set(patch.current, 'open')
       return Object.assign({
         items: items,
         read: none,
@@ -72,31 +68,31 @@ if (esbuild === undefined) {
         query: '',
         searchIds: null,
         feedId: null,
-        kept: kept,
+        current: null,
         heldArrivals: none,
         uncategorized: 'Uncategorized',
-      }, patch, { kept: kept })
+      }, patch)
     }
     const ids = (rows) => rows.map((item) => item.id).join(',')
 
     ok(ids(listOf(view({}))) === 'a1,a2,b1,b2', 'unread with nothing marked shows everything in archive order')
     ok(ids(listOf(view({ read: new Set(['a1', 'b1']) }))) === 'a2,b2', 'a read row leaves the unread list')
     ok(
-      ids(listOf(view({ read: new Set(['a1']), stickyRead: new Set(['a1']) }))) === 'a1,a2,b1,b2',
-      'a row an implicit mark keeps stays put',
+      ids(listOf(view({ read: new Set(['a1']), current: null }))) === 'a2,b1,b2',
+      'a read row leaves at once, with nothing keeping it on screen',
     )
     ok(
       ids(listOf(view({ heldArrivals: new Set(['a2']) }))) === 'a1,b1,b2',
       'a row a refresh is holding back stays out of the list',
     )
     // A refresh can move the read state under the row the article is drawn in
-    // (a mark from another surface, a kept row the trim released): the block
-    // must not lose the row it is drawn under.
+    // (a mark from another surface): the block must not lose the row it is
+    // drawn under.
     ok(
       ids(listOf(view({ read: new Set(['a1']), current: 'a1' }))) === 'a1,a2,b1,b2',
       'the open article keeps its row when a refresh marks it under the reader',
     )
-    // The row the article hangs off is kept whatever the filter says — the
+    // The row the article hangs off stays listed whatever the filter says — the
     // unstarring case is the one the old exemption missed entirely, so the block
     // vanished in place.
     ok(
@@ -137,14 +133,6 @@ if (esbuild === undefined) {
       markCountsOf(view({ query: 'tides' }), listOf(view({ query: 'tides', searchIds: { query: 'tides', ids: new Set(['a1', 'b1']) } }))).results === 2,
       'the results scope counts the searched rows only',
     )
-    const keptView = view({ read: new Set(['a1']), stickyRead: new Set(['a1']) })
-    const keptCounts = markCountsOf(keptView, listOf(keptView))
-    ok(
-      keptCounts.results === 3,
-      'a read row kept on screen is not counted as something to mark',
-      keptCounts,
-    )
-
     ok(feedTitle(feeds, 'feed-a') === 'Alpha Notes', 'a source is shown by its title')
     ok(feedTitle(feeds, 'feed-zzz') === 'feed-zzz', 'an unknown source id stays itself')
     ok(feedFolder(feeds, 'feed-a', 'Uncategorized') === 'Daily', 'a folder is the row grouping')
@@ -155,42 +143,8 @@ if (esbuild === undefined) {
     ok(groupKey(items[0], 'feed', feeds, 'Uncategorized') === 'feed-a', 'grouping by source uses the id')
     ok(groupKey(items[2], 'folder', feeds, 'Uncategorized') === 'Uncategorized', 'grouping by folder uses the label')
 
-    // A section is finished when nothing listed in it is still unread.
     const titleOf = (id) => feedTitle(feeds, id)
     const folderOf = (id) => feedFolder(feeds, id, 'Uncategorized')
-    const sections = entriesOf(items, 'folder', { row: 10, group: 10 }, titleOf, folderOf)
-    ok(
-      sections.map((entry) => entry.kind).join(',') === 'group,row,row,group,row,row',
-      'grouping flattens one header plus its rows per section',
-      sections.map((entry) => entry.kind),
-    )
-    ok(
-      exhaustedGroups(sections, new Set(['a1', 'a2']), 'unread').join(',') === 'Daily',
-      'a section with nothing unread is finished',
-      exhaustedGroups(sections, new Set(['a1', 'a2']), 'unread'),
-    )
-    ok(
-      exhaustedGroups(sections, new Set(['a1']), 'unread').length === 0,
-      'a section with one unread row is not finished',
-    )
-    ok(
-      exhaustedGroups(sections, new Set(['a1', 'a2', 'b1', 'b2']), 'all').length === 0,
-      'the all filter keeps finished sections',
-    )
-    ok(
-      exhaustedGroups(sections, new Set(['a1', 'a2']), 'unread', 'Daily').length === 0,
-      'the section the open article sits in keeps its rows until the reader leaves it',
-    )
-    const others = exhaustedGroups(sections, new Set(['a1', 'a2', 'b1', 'b2']), 'unread', 'Daily')
-    ok(
-      others.length === 1 && others[0] !== 'Daily',
-      'and holding one section still retires the others',
-      others,
-    )
-    ok(
-      exhaustedGroups(entriesOf(items, 'none', { row: 10, group: 10 }, titleOf, folderOf), new Set(['a1', 'a2']), 'unread').length === 0,
-      'an ungrouped list has no section to finish',
-    )
 
     // --- the open article is an entry of the list, under its own row ---
     // The article is not a pane: it is drawn in the list's flow, so the entries

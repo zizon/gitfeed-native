@@ -87,15 +87,6 @@ export const LIST = `
    sticks would sit over the article it is not the head of. */
 .gf-listpane[data-article-open] .gf-group { position: static; }
 
-/* A section whose unread rows have all been read: kept on screen only so
-   nothing moved under the pointer, and now on its way out. */
-.gf-fade {
-  opacity: 0;
-  pointer-events: none;
-  /* The host's slow duration; the removal timer (FADE_MS) still outlasts it. */
-  transition: opacity var(--ds-transition-duration-slow, 300ms) var(--ds-ease-in-out, cubic-bezier(0.4, 0, 0.2, 1));
-}
-
 .gf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gf-group-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .gf-group-unsub { color: var(--dsw-alias-label-tertiary); }
@@ -159,8 +150,6 @@ export const LIST = `
 }
 @media (prefers-reduced-motion: reduce) {
   .gf-row.gf-row-in { animation: none; }
-  /* The section still leaves, it just does not fade on the way out. */
-  .gf-fade { transition: none; }
   /* The one spinner the reader draws stops turning; the state it carries is
      still the dot's. */
   .gf-iconbtn.spin svg { animation: none; }

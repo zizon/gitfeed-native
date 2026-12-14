@@ -59,12 +59,11 @@ function commitModel(rec: TransportRecord,
     for (const id of fresh) rec.heldArrivals.add(id)
   }
   rec.firstFrame = false
-  // A full state can drop rows a held set or a retained row still names.
+  // A full state can drop rows the held set still names.
   for (const id of rec.heldArrivals) {
     if (!byId.has(id)) rec.heldArrivals.delete(id)
     else fresh.delete(id)
   }
-  for (const id of rec.stickyRead) if (!byId.has(id)) rec.stickyRead.delete(id)
   const read = new Set<string>(Array.isArray(payload.read) ? payload.read : before.read)
   const starred = new Set<string>(Array.isArray(payload.starred) ? payload.starred : before.starred)
   const feeds: Feed[] = Array.isArray(payload.feeds) ? payload.feeds : before.feeds
@@ -134,7 +133,6 @@ function itemsOfDelta(
   for (const id of frame.items.removed) {
     byId.delete(id)
     rec.heldArrivals.delete(id)
-    rec.stickyRead.delete(id)
   }
   const fresh = new Set<string>()
   if (before.loadedOnce) {

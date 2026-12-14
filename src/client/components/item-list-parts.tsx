@@ -201,7 +201,7 @@ function HeaderActions({ feedId, feed, state, controller, t, unsubLabel, groupKe
   )
 }
 
-function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone }: {
+function ItemRow({ item, groupBy, state, controller, t, showDigest, digest }: {
   item: Item
   groupBy: GroupBy
   state: ClientState
@@ -209,13 +209,12 @@ function ItemRow({ item, groupBy, state, controller, t, showDigest, digest, gone
   t: Translate
   showDigest: boolean
   digest: string
-  gone: string
 }) {
   const unread = !state.read.has(item.id)
   const starred = state.starred.has(item.id)
   return (
     <div
-      className={`gf-row${unread ? ' unread' : ''}${state.current === item.id ? ' active' : ''}${state.fresh.has(item.id) ? ' gf-row-in' : ''}${gone}`}
+      className={`gf-row${unread ? ' unread' : ''}${state.current === item.id ? ' active' : ''}${state.fresh.has(item.id) ? ' gf-row-in' : ''}`}
     >
       {/* The row is the container; the row's own target is the button, so the
           star beside it is never announced as part of the row's name. */}
@@ -310,14 +309,6 @@ function MarkBar({ t, scope, open, rows, onRun, onOpen, onClose }: {
   )
 }
 
-function leavingOf(index: number, finishedSet: Set<string>, groupFloor: number[], entries: Entry[]): boolean {
-  if (!finishedSet.size) return false
-  const floor = groupFloor[index]
-  if (floor < 0) return false
-  const header = entries[floor]
-  return header.kind === 'group' && finishedSet.has(header.group.key)
-}
-
 /**
  * The open article, drawn in the list's own flow under its row.
  *
@@ -370,7 +361,6 @@ export function listRowsOf(input: {
   band: ReturnType<typeof windowOf>
   entries: Entry[]
   groupFloor: number[]
-  finishedSet: Set<string>
   groupBy: GroupBy
   state: ClientState
   controller: Controller
@@ -383,8 +373,7 @@ export function listRowsOf(input: {
   rowInView: boolean
   onArticleHeight: (id: string, height: number) => void
 }): ReactNode[] {
-  return input.slice.map(function (entry, offset) {
-    const gone = leavingOf(input.band.start + offset, input.finishedSet, input.groupFloor, input.entries) ? ' gf-fade' : ''
+  return input.slice.map(function (entry) {
     if (entry.kind === 'article') {
       return (
         <InlineArticle
@@ -400,7 +389,7 @@ export function listRowsOf(input: {
     }
     if (entry.kind === 'group') {
       return (
-        <div key={entry.key} className={`gf-group${gone}`}>
+        <div key={entry.key} className="gf-group">
           <SectionHeader
             entry={entry}
             groupBy={input.groupBy}
@@ -424,7 +413,6 @@ export function listRowsOf(input: {
         t={input.t}
         showDigest={input.showDigest}
         digest={input.showDigest ? input.controller.git.digest(item) : ''}
-        gone={gone}
       />
     )
   })
@@ -491,7 +479,7 @@ export function bandParts(
 
 export function ListBody({
   paneClass, header, markBar, viewportRef, onScroll, lead, trail, listRows, viewportH,
-  pinned, finishedSet, groupBy, state, controller, t, pendingUnsub, onPending, articleEnd, articleOpen,
+  pinned, groupBy, state, controller, t, pendingUnsub, onPending, articleEnd, articleOpen,
 }: {
   paneClass: string
   header: ReactNode
@@ -503,7 +491,6 @@ export function ListBody({
   listRows: ReactNode[]
   viewportH: number
   pinned: Entry | undefined
-  finishedSet: Set<string>
   groupBy: GroupBy
   state: ClientState
   controller: Controller
@@ -535,7 +522,7 @@ export function ListBody({
         </div>
         {pinned && pinned.kind === 'group'
           ? (
-            <div className={`gf-group gf-group-pinned${finishedSet.has(pinned.group.key) ? ' gf-fade' : ''}`}>
+            <div className="gf-group gf-group-pinned">
               <SectionHeader
                 entry={pinned}
                 groupBy={groupBy}

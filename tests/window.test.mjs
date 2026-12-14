@@ -28,7 +28,7 @@ if (esbuild === undefined) {
     const windowModule = await import(pathToFileURL(bundle).href)
     const {
       articleOutOfBand, entryInView, groupFloorOf, lowerBound, offsetIndex, passOf, scrollAfterRebuild,
-      scrollReads, settledAbove, windowOf, withoutArticle,
+      scrollReads, windowOf, withoutArticle,
     } = windowModule
 
     const row = (id, h = 10) => ({ kind: 'row', key: id, item: { id: id }, h: h })
@@ -210,13 +210,11 @@ if (esbuild === undefined) {
         height: 100,
         cause: 'scroll',
         read: new Set(),
-        filter: 'unread',
         markOnScroll: true,
         current: null,
         leftTop: false,
         seen: new Map(),
         now: 1000,
-        trimAt: 24,
       }, patch))
     }
     const kinds = (plan) => plan.writes.map((write) => write.kind).join(',')
@@ -244,24 +242,6 @@ if (esbuild === undefined) {
     ok(kinds(decision({ entries: lowArticle, top: 0, height: 600 })) === 'closeArticle',
       'a piece left below the window is closed as well')
 
-    // The band lets go of read rows it left behind, in one batch, and never the
-    // row the open article is drawn under.
-    const readAbove = new Set(Array.from({ length: 26 }, (_, i) => `r${i}`))
-    const released = decision({ top: 300, read: readAbove })
-    const trimWrite = released.writes.find((write) => write.kind === 'trim')
-    ok(kinds(released) === 'trim' && trimWrite.ids.length === 26,
-      'a batch of read rows above the band is let go', [kinds(released), trimWrite && trimWrite.ids.length])
-    ok(kinds(decision({ top: 300, read: new Set([...readAbove].slice(0, 23)) })) === '',
-      'below the batch size nothing is let go')
-    ok(kinds(decision({ top: 300, read: readAbove, filter: 'all' })) === '',
-      'only the Unread list releases what it left behind')
-    // The open row is a candidate for the batch like any other: the reason it
-    // stays listed is its own (`kept`), not the pointer's keep the trim releases.
-    const heldPlan = decision({ top: 300, read: readAbove })
-    ok(heldPlan.writes.find((write) => write.kind === 'trim').ids.includes('r1'),
-      'the row the open article hangs off is let go like any other read row',
-      heldPlan.writes.find((write) => write.kind === 'trim').ids)
-
     // The rows the scroll read are marked only once they have been seen for the
     // dwell and the band has carried the edge over them.
     const readPlan = decision({ top: 100, seen: new Map([['r0', 0]]), now: 5000 })
@@ -280,12 +260,12 @@ if (esbuild === undefined) {
       'a row already read is neither timed nor marked')
 
     // The order is the reader's: land what is held, close what was scrolled
-    // away from, let the band's rows go, and only then count the read.
+    // away from, and only then count the read.
     const together = decision({
-      entries: withPiece, top: 400, read: readAbove, leftTop: true,
+      entries: withPiece, top: 400, leftTop: true,
       seen: new Map([['r30', 0]]), now: 5000,
     })
-    ok(kinds(together) === 'closeArticle,trim,mark',
+    ok(kinds(together) === 'closeArticle,mark',
       'every decision can be asked for in one plan, in the reader\'s order', kinds(together))
 
     // A rebuild under a live viewport: the entry under the edge has to stay
@@ -361,21 +341,6 @@ if (esbuild === undefined) {
     const ungrouped = pass(grouped, { top: 250, height: 100, groupBy: 'none' })
     ok(ungrouped.start === 21, 'with no grouping the band is the plain overscan', ungrouped.start)
 
-    // Rows a scroll left behind: read rows above the band. A grouped list lets
-    // them go by fading their section; a flat one has no section, which is why
-    // the band is the rule there.
-    const read = new Set(['r0', 'r1', 'r5', 'r30'])
-    const settled = settledAbove(flat, 16, read)
-    ok(settled.join(',') === 'r0,r1,r5', 'read rows above the band are settled', settled)
-    ok(settledAbove(flat, 0, read).length === 0, 'nothing above the top is settled')
-    ok(settledAbove(flat, 16, new Set()).length === 0, 'an unread list settles nothing')
-    ok(settledAbove(flat, 500, read).length === 4, 'a scroll past the end settles every read row above it')
-    ok(settledAbove(grouped, 40, new Set(['a29', 'b0'])).join(',') === 'a29,b0', 'section headers are not rows to settle')
-    // The row the open article hangs off is a candidate like any other: what
-    // keeps it listed is its own reason, not the pointer's keep this releases.
-    ok(settledAbove(flat, 16, read).join(',') === 'r0,r1,r5',
-      'every read row above the band settles, whichever row the article is on',
-      settledAbove(flat, 16, read))
     // The band carries an overscan, so "is it mounted" and "does the reader see
     // it" are different questions: the article's bar asks the second one.
     const sight = [row('a', 66), row('b', 66)]

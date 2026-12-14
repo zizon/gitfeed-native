@@ -5,11 +5,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from './react.js'
 import type { RefObject } from './react.js'
 import { AT_TOP, GROUP_H, ROW_H, ROW_H_PLAIN } from './constants.js'
-import { entriesOf, exhaustedGroups, markCountsOf, scopeOf, sourceOrder } from './derive.js'
+import { entriesOf, markCountsOf, scopeOf, sourceOrder } from './derive.js'
 import type { Entry, InlineArticle, SourceOrder } from './derive.js'
 import { groupFloorOf, offsetIndex, passOf, scrollAfterRebuild, windowOf, withoutArticle } from './window.js'
 import type { PassCause, PassWrite } from './window.js'
-import type { ClientState, Controller, Filter, MarkCounts, MarkScope } from './types.js'
+import type { ClientState, Controller, MarkCounts, MarkScope } from './types.js'
 import type { GroupBy, Item } from '../shared/types.js'
 import type { Translate } from './locales.js'
 
@@ -33,16 +33,6 @@ export function entriesFor(
   )
 }
 
-
-/** How long a finished section fades before the list is rebuilt without it. */
-export const FADE_MS = 380
-
-/**
- * Read rows above the band before a scroll releases them in one batch. One
- * rebuild per row would re-derive the whole archive every 66 pixels; this is
- * roughly a screen and a half of slack.
- */
-export const TRIM_AT = 24
 
 /** What one paint of the list drew, which is what the next rebuild answers. */
 export interface Drawn {
@@ -76,7 +66,6 @@ export interface ListView {
   articleIndex: number
   markOnScroll: boolean
   read: Set<string>
-  filter: Filter
   controller: Controller
   current: string | null
   listLen: number
@@ -110,24 +99,6 @@ function hasArticle(entries: readonly Entry[]): boolean {
 }
 
 /**
- * The section the open article is in keeps its rows, even once nothing in it is
- * unread: the reader is looking at that row, and fading it out under the click
- * is the one movement opening an article should not cause. The section leaves
- * when the reader closes the article or moves to another one.
- */
-export function holdKeyOf(
-  entries: Entry[], itemIndex: Map<string, number>, groupFloor: number[], current: string | null,
-): string | null {
-  if (!current) return null
-  const index = itemIndex.get(current)
-  if (index === undefined) return null
-  const floor = groupFloor[index]
-  if (floor < 0) return null
-  const header = entries[floor]
-  return header.kind === 'group' ? header.group.key : null
-}
-
-/**
  * Apply one write the pass asked for.
  * @param controller - the reader's commands.
  * @param write - the write, in the order the pass asked.
@@ -137,37 +108,32 @@ export function holdKeyOf(
 export function applyWrite(controller: Controller, write: PassWrite): boolean {
   if (write.kind === 'releaseHeld') return controller.list.releaseHeld()
   if (write.kind === 'closeArticle') return controller.reading.closeArticle()
-  if (write.kind === 'trim') return controller.list.trimSticky(write.ids)
-  // An implicit mark keeps its rows: a row must not vanish from under the
-  // pointer, and the section releases them once it has nothing unread left.
-  void controller.reading.mark(write.ids, true, true)
+  // A row the scroll read is above the viewport, so its leaving the list is not
+  // something the reader sees; the anchor holds the row under the edge.
+  void controller.reading.mark(write.ids, true)
   return true
 }
 
 /**
  * The list's side effects for one viewport pass, applied from the plan the pure
  * pass returned: the arrivals a refresh held back, the article the reader has
- * scrolled away from, the rows the band can let go, and the rows the scroll
- * read. The band is not one of them — it comes from the render that carries the
- * offset, and the clock is what the plan answers for when nothing writes.
+ * scrolled away from, and the rows the scroll read. The band is not one of them
+ * — it comes from the render that carries the offset, and the clock is what the
+ * plan answers for when nothing writes.
  */
 export function settleNow(refs: ListRefs, view: ListView, at: number, h: number, cause: PassCause): void {
   const plan = passOf({
     entries: view.entries,
     offsets: view.offsets,
-    groupFloor: view.groupFloor,
-    groupBy: view.groupBy,
     itemIndex: view.itemIndex,
     top: at,
     height: h,
     cause: cause,
     read: view.read,
-    filter: view.filter,
     markOnScroll: view.markOnScroll,
     leftTop: refs.leftTop.current,
     seen: refs.seen.current,
     now: window.performance.now(),
-    trimAt: TRIM_AT,
   })
   refs.leftTop.current = plan.leftTop
   for (const write of plan.writes) {
@@ -416,59 +382,6 @@ export function scrollNow(
   })
 }
 
-/** Let the sections that finished reading leave once their fade is done. */
-export function releaseFinished(entries: Entry[], finishedSet: Set<string>, controller: Controller): void {
-  const ids: string[] = []
-  for (const entry of entries) {
-    if (entry.kind !== 'group' || !finishedSet.has(entry.group.key)) continue
-    for (const item of entry.group.items) ids.push(item.id)
-  }
-  if (ids.length) controller.list.releaseSticky(ids)
-}
-
-/**
- * Sections whose unread rows have all been read: they are kept on screen only so
- * nothing moves under the pointer, so they fade where they stand and the list is
- * rebuilt without them once the fade is done.
- */
-export function useStickySections(input: {
-  entries: Entry[]
-  itemIndex: Map<string, number>
-  groupFloor: number[]
-  current: string | null
-  read: Set<string>
-  filter: Filter
-  controller: Controller
-}): Set<string> {
-  const { entries, itemIndex, groupFloor, current, read, filter, controller } = input
-  // The section the open article is in keeps its rows, even once nothing in it
-  // is unread: the reader is looking at that row, and fading it out under the
-  // click is the one movement opening an article should not cause.
-  const holdKey = useMemo(function () {
-    return holdKeyOf(entries, itemIndex, groupFloor, current)
-  }, [current, itemIndex, groupFloor, entries])
-  const finished = useMemo(function () {
-    return exhaustedGroups(entries, read, filter, holdKey)
-  }, [entries, read, filter, holdKey])
-  const finishedKey = finished.join('\u0000')
-  const finishedSet = useMemo(function () { return new Set(finished) }, [finished])
-  // The fade is the list changing, not the entries array: `entries` gets a new
-  // identity on every render (a toast, a marker, a rebuild), and a timer keyed on
-  // it restarted before the fade could finish, so a finished section stayed faded
-  // and never left. The set and the entries it names are read through refs at the
-  // end of the fade, which is the only moment they are needed.
-  const latest = useRef({ entries: entries, set: finishedSet })
-  useLayoutEffect(function () { latest.current = { entries: entries, set: finishedSet } })
-  useEffect(function () {
-    if (!finishedKey) return
-    const timer = setTimeout(function () {
-      releaseFinished(latest.current.entries, latest.current.set, controller)
-    }, FADE_MS)
-    return function () { clearTimeout(timer) }
-  }, [finishedKey, controller])
-  return finishedSet
-}
-
 /** The list's own reading of the reader's preferences. */
 export function useListPrefs(state: ClientState, controller: Controller): {
   list: Item[]
@@ -502,8 +415,8 @@ export function useListChrome(state: ClientState, controller: Controller, t: Tra
 } {
   const count = list.length
   // The count and the list are the same rule, so the count comes from the same
-  // place the list does rather than a second derivation that would have to be
-  // taught about `kept` separately.
+  // place the list does rather than a second derivation that would have to learn
+  // the open article's exemption separately.
   const remaining = controller.list.countInView()
   const scope = useMemo(function () {
     return scopeOf(state, count, counts, t)
@@ -607,7 +520,6 @@ export function useListViewport(input: {
   articleIndex: number
   markOnScroll: boolean
   read: Set<string>
-  filter: Filter
   controller: Controller
   current: string | null
   listLen: number
@@ -621,7 +533,7 @@ export function useListViewport(input: {
 } {
   const {
     entries, offsets, groupFloor, groupBy, itemIndex, articleIndex,
-    markOnScroll, read, filter, controller, current, listLen, scopeKey, surface,
+    markOnScroll, read, controller, current, listLen, scopeKey, surface,
   } = input
   const viewport = useViewport()
   const drawn = useRef<Drawn | null>(null)
@@ -646,12 +558,11 @@ export function useListViewport(input: {
     return {
       entries: entries, offsets: offsets, groupFloor: groupFloor, groupBy: groupBy,
       itemIndex: itemIndex, articleIndex: articleIndex, markOnScroll: markOnScroll,
-      read: read, filter: filter,
-      controller: controller, current: current, listLen: listLen, scopeKey: scopeKey,
+      read: read, controller: controller, current: current, listLen: listLen, scopeKey: scopeKey,
       surface: surface, height: height, band: band,
     }
   }, [entries, offsets, groupFloor, groupBy, itemIndex, articleIndex, markOnScroll,
-    read, filter, controller, current, listLen, scopeKey, surface, height, band])
+    read, controller, current, listLen, scopeKey, surface, height, band])
 
   // The pass answers with the view the last commit drew, so neither a queued
   // frame nor a stale closure can decide against a list that was replaced.

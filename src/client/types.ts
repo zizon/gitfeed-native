@@ -78,7 +78,10 @@ export interface ReaderUi {
 /** The published snapshot both halves merge into: what a surface reads. */
 export type ClientState = ReaderData & ReaderUi
 
-/** The list's viewport bookkeeping: its rows, and the keeps that hold them. */
+/**
+ * The list's viewport bookkeeping: its rows, its anchor, and the arrivals a
+ * refresh is holding back.
+ */
 export interface ControllerList {
   getList(): Item[]
   /** How many rows the current view has, counted from the archive. */
@@ -91,14 +94,6 @@ export interface ControllerList {
    * the reader is looking at.
    */
   setHold(surface: string, value: boolean): void
-  /** Let go of rows a section the reader finished was holding on screen. */
-  releaseSticky(ids: string[]): void
-  /**
-   * Let go of rows a scroll left behind.
-   * @returns whether that rebuilt the list, so the caller can leave the rest of
-   *   its decisions to the pass the rebuild runs.
-   */
-  trimSticky(ids: string[]): boolean
   /**
    * Let the arrivals a refresh held back land.
    * @returns whether that rebuilt the list.
@@ -120,9 +115,8 @@ export interface ControllerReading {
    * Mark rows; resolves when the Host has the flush, rejects when it did not.
    * @param ids - item ids.
    * @param value - target read state.
-   * @param [keepList] - keep the rows listed until the scope changes.
    */
-  mark(ids: string[], value: boolean, keepList?: boolean): Promise<void>
+  mark(ids: string[], value: boolean): Promise<void>
   /** Open a row's article, or close it with null. */
   select(id: string | null): void
   /** Close the open article; says whether one was open. */
@@ -200,7 +194,7 @@ export interface ControllerGit {
  * The reader's command surface, grouped by what each part acts on.
  *
  * It is one object with named parts rather than forty-odd peers: a call says
- * what it is about (`controller.list.trimSticky`), and a new command has an
+ * what it is about (`controller.list.releaseHeld`), and a new command has an
  * obvious home instead of joining a flat list that nothing describes.
  */
 export interface Controller {

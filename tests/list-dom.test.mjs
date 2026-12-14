@@ -115,12 +115,10 @@ if (esbuild === undefined || dom === null) {
           author: '', summary: `<p>r${i}</p>`,
         })),
         read: new Set(),
-        sticky: new Set(),
         held: new Set(),
         fresh: new Set(),
         hold: false,
         marked: [],
-        trimmed: [],
         current: null,
         closes: 0,
         holds: new Set(),
@@ -134,14 +132,14 @@ if (esbuild === undefined || dom === null) {
         getList() {
           const key = db.items.length + '|' + db.items.map(function (item) { return item.id }).join(',')
             + '|' + [...db.read].sort().join(',')
-            + '|' + [...db.sticky].sort().join(',')
             + '|' + [...db.held].sort().join(',')
             + '|' + (db.current || '')
           if (key !== cachedKey) {
             cachedKey = key
             cachedList = db.items.filter(function (item) {
               if (db.held.has(item.id)) return false
-              if (db.read.has(item.id) && !db.sticky.has(item.id) && item.id !== db.current) return false
+              // One keep, the open article's row: every other read row leaves.
+              if (db.read.has(item.id) && item.id !== db.current) return false
               return true
             })
           }
@@ -165,21 +163,11 @@ if (esbuild === undefined || dom === null) {
           else db.holds.delete(surface)
           db.hold = db.holds.size > 0
         },
-        releaseSticky(ids) { for (const id of ids) db.sticky.delete(id) },
-        trimSticky(ids) {
-          for (const id of ids) db.sticky.delete(id)
-          db.trimmed.push(...ids)
-        },
-        mark(ids, value, keep) {
-          db.marked.push({ ids, value, keep })
+        mark(ids, value) {
+          db.marked.push({ ids, value })
           for (const id of ids) {
-            if (value) {
-              db.read.add(id)
-              if (keep) db.sticky.add(id)
-            } else {
-              db.read.delete(id)
-              db.sticky.delete(id)
-            }
+            if (value) db.read.add(id)
+            else db.read.delete(id)
           }
         },
         select(id) { db.selected = id },
@@ -314,57 +302,41 @@ if (esbuild === undefined || dom === null) {
     await act(async function () { root.unmount() })
     container.replaceChildren()
 
-    // --- a batch of retained rows released above the edge does not move it ---
-    // The reader scrolled past rows that were read and kept; the band trim
-    // releases them in one batch. That both shrinks the list above the
-    // viewport and replaces every entry under it, which is the rebuild that
-    // used to paint one stale frame and then jump.
-    const trim = fixture(100)
-    await mount(trim)
-    for (let i = 0; i < 27; i++) {
-      trim.db.read.add(`r${i}`)
-      trim.db.sticky.add(`r${i}`)
-    }
-    await render(trim)
+    // --- a row read above the edge leaves, and the edge does not move ---
+    // Marking a row read takes it out of the Unread list in the same render. The
+    // rebuild drops it from above the viewport, and the scroll offset has to pay
+    // for the height that left, or the rows under the edge slide up the screen.
+    const trimmed = fixture(100)
+    await mount(trimmed)
     scrollTo(2100)
-    await settle(trim)
-    ok(trim.db.trimmed.length === 27, 'a batch of rows above the band is released', trim.db.trimmed.length)
-    const kept = titles()
-    ok(kept.includes('r31'), 'the band is on the row under the edge', kept.slice(0, 5))
-    // The trim already applied to the list the transport holds; the next render
-    // is the one that draws without those rows.
-    await render(trim)
+    await settle(trimmed)
+    ok(titles().includes('r31'), 'the band is on the row under the edge', titles().slice(0, 5))
+    trimmed.db.read.add('r20')
+    await render(trimmed)
     await act(async function () { await sleep(30) })
-    ok(scroller().scrollTop === 2100 - 27 * ROW, 'the scroll offset gives back the released height', scroller().scrollTop)
+    ok(scroller().scrollTop === 2100 - ROW, 'the offset gives back the row that left above it', scroller().scrollTop)
     ok(titles().includes('r31'), 'and the row under the edge is still the same row', titles().slice(0, 5))
-    const el = scroller()
-    const row31 = el.querySelectorAll('.gf-row')[titles().indexOf('r31')]
-    ok(row31 !== undefined, 'the row the reader was on is mounted after the rebuild')
     await act(async function () { root.unmount() })
     container.replaceChildren()
 
     // --- a close pays for everything that leaves with the block ---
-    // The open row is listed while its block is drawn, even after the trim has
-    // let go of its keep. Scrolling the piece out therefore drops the row in the
-    // same render as the block, and the offset has to give back both heights —
-    // a rule that paid only for the block would jump the list by one row.
+    // The open row is listed while its block is drawn. Scrolling the piece out
+    // drops the row in the same render as the block, and the offset has to give
+    // back both heights — a rule that paid only for the block would jump the
+    // list by one row.
     const dropping = fixture(100)
     await mount(dropping)
     dropping.db.current = 'r10'
     dropping.db.read.add('r10')
-    dropping.db.sticky.add('r10')
     await render(dropping)
     await act(async function () { await sleep(30) })
     ok(scroller().scrollTop === 10 * ROW, 'the piece opens on its row', scroller().scrollTop)
-    dropping.db.sticky.delete('r10')
-    await render(dropping)
-    ok(titles().includes('r10'), 'the open row stays listed once its keep is released')
     scrollTo(10 * ROW + ROW + ARTICLE_H)
     await settle(dropping)
     ok(dropping.db.closes === 1, 'scrolling the piece out closes it', dropping.db.closes)
     ok(
       scroller().scrollTop === 10 * ROW,
-      'and the offset pays for the row that left with it',
+      'and the offset pays for the row and the block that left with it',
       scroller().scrollTop,
     )
     ok(!titles().includes('r10'), 'the row is gone from the list', titles().slice(0, 4))
@@ -380,7 +352,6 @@ if (esbuild === undefined || dom === null) {
     await mount(inside)
     inside.db.current = 'r10'
     inside.db.read.add('r10')
-    inside.db.sticky.add('r10')
     await render(inside)
     await act(async function () { await sleep(30) })
     const intoPiece = 10 * ROW + ROW + Math.floor(ARTICLE_H / 2)
@@ -408,7 +379,6 @@ if (esbuild === undefined || dom === null) {
     // but kept listed because the block hangs off it.
     reading.db.current = 'r10'
     reading.db.read.add('r10')
-    reading.db.sticky.add('r10')
     await render(reading)
     await act(async function () { await sleep(30) })
     ok(container.querySelector('.gf-article-slot') !== null, 'the open article is drawn in the list flow')
@@ -419,8 +389,10 @@ if (esbuild === undefined || dom === null) {
     await settle(reading)
     ok(reading.db.closes === 1, 'scrolling the whole piece out of the window closes it', reading.db.closes)
     ok(container.querySelector('.gf-article-slot') === null, 'and the article leaves the list')
+    // Both the closed row and its block leave the flow, so the offset gives back
+    // the two heights and the row the reader moved on to stays under the edge.
     ok(
-      scroller().scrollTop === 10 * ROW + ROW,
+      scroller().scrollTop === 10 * ROW,
       'the rows the reader moved on to stay under the edge',
       scroller().scrollTop,
     )
@@ -429,10 +401,11 @@ if (esbuild === undefined || dom === null) {
     // no more on screen than one they scrolled past.
     reading.db.current = 'r30'
     reading.db.read.add('r30')
-    reading.db.sticky.add('r30')
     await render(reading)
     await act(async function () { await sleep(30) })
-    ok(scroller().scrollTop === 30 * ROW, 'opening a row further down carries it to the top', scroller().scrollTop)
+    // The row the last piece closed on has left the list, so r30 sits one row
+    // higher than its archive position.
+    ok(scroller().scrollTop === 29 * ROW, 'opening a row further down carries it to the top', scroller().scrollTop)
     scrollTo(0)
     await settle(reading)
     ok(reading.db.closes === 2, 'and scrolling back above the piece closes it too', reading.db.closes)
@@ -443,10 +416,9 @@ if (esbuild === undefined || dom === null) {
     // the reader did not move away from it.
     reading.db.current = 'r15'
     reading.db.read.add('r15')
-    reading.db.sticky.add('r15')
     await render(reading)
     await act(async function () { await sleep(30) })
-    ok(scroller().scrollTop === 15 * ROW, 'another piece opens on its row', scroller().scrollTop)
+    ok(scroller().scrollTop === 14 * ROW, 'another piece opens on its row', scroller().scrollTop)
     const closesBefore = reading.db.closes
     // The same reader under the All filter: one controller, one list, a new
     // scope. Held from here on, so `settle` renders the same view.
@@ -495,29 +467,22 @@ if (esbuild === undefined || dom === null) {
     await act(async function () { root.unmount() })
     container.replaceChildren()
 
-    // --- a finished section leaves after its fade, whatever else re-renders ---
-    // The timer used to be keyed on the entries array, which gets a new identity
-    // on every render: an unrelated re-render restarted the fade, so a section
-    // that had finished stayed faded where it stood instead of leaving.
-    const fading = fixture(3)
-    for (const item of fading.db.items) {
-      fading.db.read.add(item.id)
-      fading.db.sticky.add(item.id)
-    }
-    const grouped = function () {
-      return Object.assign({}, fading.state(), { groupBy: 'folder', reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'folder' } })
-    }
-    await mount({ state: grouped, controller: fading.controller })
+    // --- a read row is gone in the same render as the mark ---
+    // There is no kept row and no fade: the Unread list drops the row the moment
+    // it is read, so the reader never finds a read row listed under that filter.
+    const strict = fixture(30)
+    await mount(strict)
     await act(async function () { await sleep(30) })
-    ok(container.querySelectorAll('.gf-fade').length > 0, 'the finished section is faded where it stands',
-      container.querySelectorAll('.gf-fade').length)
-    // Renders that change nothing the section depends on must not restart it:
-    // ten of them, closer together than the fade is long.
-    for (let i = 0; i < 10; i++) {
-      await render({ state: grouped, controller: fading.controller })
-      await act(async function () { await sleep(50) })
-    }
-    ok(fading.db.sticky.size === 0, 'the section leaves once its fade is done, not on the next change', fading.db.sticky.size)
+    ok(titles().includes('r0'), 'the unread list starts with the first row', titles().slice(0, 3))
+    strict.db.read.add('r0')
+    await render(strict)
+    await act(async function () { await sleep(30) })
+    ok(!titles().includes('r0'), 'a row marked read leaves in the same render', titles().slice(0, 3))
+    ok(titles()[0] === 'r1', 'and the list closes up behind it', titles().slice(0, 2))
+    strict.db.read.delete('r0')
+    await render(strict)
+    await act(async function () { await sleep(30) })
+    ok(titles()[0] === 'r0', 'marking it unread puts it back where it belongs', titles().slice(0, 2))
     await act(async function () { root.unmount() })
     container.replaceChildren()
 

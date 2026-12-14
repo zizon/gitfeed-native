@@ -8,7 +8,7 @@ import type { SurfaceProps } from '../types.js'
 import { bandParts, ListBody, listRowsOf, MarkArea } from './item-list-parts.js'
 import { ListHeader, placeholderOf } from './list-chrome.js'
 import {
-  useInlineArticle, useListChrome, useListPrefs, useListRows, useListViewport, useStickySections,
+  useInlineArticle, useListChrome, useListPrefs, useListRows, useListViewport,
 } from '../list-hooks.js'
 
 /** The list: the component that composes the machinery in `list-hooks.ts`. */
@@ -33,21 +33,10 @@ export function ItemList({ state, controller, t }: SurfaceProps) {
     articleIndex: articleIndex,
     markOnScroll: markOnScroll,
     read: state.read,
-    filter: state.filter,
     controller: controller,
     current: state.current,
     listLen: list.length,
     scopeKey: scopeKey,
-  })
-
-  const finishedSet = useStickySections({
-    entries: entries,
-    itemIndex: itemIndex,
-    groupFloor: groupFloor,
-    current: state.current,
-    read: state.read,
-    filter: state.filter,
-    controller: controller,
   })
 
   const { slice, lead, trail, pinned } = bandParts(entries, offsets, band, total)
@@ -74,7 +63,6 @@ export function ItemList({ state, controller, t }: SurfaceProps) {
     band: band,
     entries: entries,
     groupFloor: groupFloor,
-    finishedSet: finishedSet,
     groupBy: groupBy,
     state: state,
     controller: controller,
@@ -119,7 +107,6 @@ export function ItemList({ state, controller, t }: SurfaceProps) {
       listRows={listRows}
       viewportH={viewport.height}
       pinned={articleIndex >= 0 ? undefined : pinned}
-      finishedSet={finishedSet}
       groupBy={groupBy}
       state={state}
       controller={controller}

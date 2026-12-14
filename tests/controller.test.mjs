@@ -220,31 +220,28 @@ if (engine === undefined || esbuild === undefined) {
     panel.dispose()
     storage.clear()
 
-    // --- retained rows, the band trim, and the two scope changes ---
+    // --- a read row leaves at once, and a scope change is a new list ---
     const controller = createController(t, createPrefs())
     host.items = [item('a', 'Alpha'), item('b', 'Beta')]
     host.read = []
     await loaded(controller)
     ok(ids(controller).join(',') === 'a,b', 'the list is the loaded rows', ids(controller))
 
-    // A row marked by scrolling is retained, and a rebuild does not drop it.
-    controller.reading.mark(['a'], true, true)
+    // Marking a row read takes it out of the Unread list in the same render,
+    // whatever marked it: nothing keeps it listed.
+    controller.reading.mark(['a'], true)
+    ok(ids(controller).join(',') === 'b', 'a row marked read leaves the unread list at once', ids(controller))
     host.read = ['a']
     host.items = [item('c', 'Gamma'), item('a', 'Alpha'), item('b', 'Beta')]
     await loaded(controller)
-    ok(ids(controller).includes('a'), 'a retained row survives a rebuild', ids(controller))
-    controller.list.trimSticky(['a'])
-    ok(!ids(controller).includes('a'), 'and the band trim lets it go', ids(controller))
+    ok(ids(controller).join(',') === 'c,b', 'and a rebuild does not bring it back', ids(controller))
 
-    // Escape is a scope change: it clears what the old scope was holding.
+    // Escape is a scope change: the query goes.
     controller.scope.setQuery('beta')
     await sleep(0)
     ok(ids(controller).join(',') === 'b', 'a search narrows the list', ids(controller))
-    controller.reading.mark(['b'], true, true)
-    host.read = ['a', 'b']
-    ok(ids(controller).includes('b'), 'a retained row stays listed under the search', ids(controller))
     controller.reading.escape()
-    ok(!ids(controller).includes('b'), 'Escape lets the retained rows go with the query', ids(controller))
+    ok(ids(controller).join(',') === 'c,b', 'Escape clears the query and the whole list is back', ids(controller))
 
     // A change of scope closes the open piece: its row is not in the new list,
     // and keeping its block would put a piece the reader did not choose at the
@@ -255,18 +252,19 @@ if (engine === undefined || esbuild === undefined) {
     controller.scope.setFilter('all')
     ok(controller.get().current === null, 'and a filter change closes it', controller.get().current)
 
-    // Opening an article retains its row; marking it unread puts it back.
+    // Opening an article keeps its row listed while the block hangs off it;
+    // closing the piece lets the row go like any other read row.
+    controller.scope.setFilter('unread')
     host.items = [item('e', 'Epsilon')].concat(host.items)
     await loaded(controller)
     controller.reading.select('e')
     ok(ids(controller).includes('e'), 'opening an article keeps its row listed', ids(controller))
-    controller.reading.toggleRead()
-    ok(ids(controller).includes('e'), 'marking it unread keeps it listed', ids(controller))
-    controller.reading.toggleRead()
+    ok(controller.get().read.has('e'), 'and reads it', [...controller.get().read])
+    controller.reading.closeArticle()
+    ok(!ids(controller).includes('e'), 'closing the piece drops the row it was read through', ids(controller))
     host.read = host.read.concat(['e'])
-    host.items = [item('f', 'Zeta')].concat(host.items)
     await loaded(controller)
-    ok(ids(controller).includes('e'), 'marking it read again retains it across a rebuild', ids(controller))
+    ok(!ids(controller).includes('e'), 'and the row stays gone after a rebuild', ids(controller))
 
     // --- starring a row without opening it ---
     // The list is the only surface with the archive in front of it, so its star
@@ -307,12 +305,9 @@ if (engine === undefined || esbuild === undefined) {
     ok(!keptOpen.get().starred.has('k1'), 'the open row is unstarred', [...keptOpen.get().starred])
     ok(ids(keptOpen).join(',') === 'k1,k2', 'and it is still listed, because the article hangs off it', ids(keptOpen))
     keptOpen.reading.closeArticle()
-    // Two reasons, two lifetimes: opening took a read keep for the row, so it
-    // stays listed until that keep is let go — after which the filter has it
+    // The open article is the only keep: once it closes, the filter has the row
     // back and the unstar the reader made decides.
-    ok(ids(keptOpen).join(',') === 'k1,k2', 'closing does not drop the row its read keep still holds', ids(keptOpen))
-    keptOpen.list.trimSticky(['k1'])
-    ok(ids(keptOpen).join(',') === 'k2', 'and once that keep is gone the filter has it back', ids(keptOpen))
+    ok(ids(keptOpen).join(',') === 'k2', 'closing hands the row back to its filter', ids(keptOpen))
     keptOpen.dispose()
 
     // --- a refresh that lands under the reader moves no rows ---
@@ -343,8 +338,8 @@ if (engine === undefined || esbuild === undefined) {
 
     // --- the open article's row is not taken out from under it ---
     // A refresh can move the read state under the row the block is drawn in: a
-    // mark from another surface, or a keep released by the trim. The reader is
-    // reading that block; losing its row would take the block with it.
+    // mark from another surface. The reader is reading that block; losing its
+    // row would take the block with it.
     host.items = [item('k1', 'Open one'), item('k2', 'Open two')]
     host.read = []
     host.starred = []
@@ -353,8 +348,6 @@ if (engine === undefined || esbuild === undefined) {
     keeping.reading.select('k1')
     await sleep(0)
     ok(ids(keeping).join(',') === 'k1,k2', 'the row stays listed while the article is open', ids(keeping))
-    keeping.list.trimSticky(['k1'])
-    ok(ids(keeping).join(',') === 'k1,k2', 'a trim that releases the kept row leaves the open row listed', ids(keeping))
     // The list closes the piece itself once it has scrolled it off the window, so
     // the close has to say whether it closed one: a no-op must not republish the
     // snapshot a scroll pass is answering for.
@@ -422,10 +415,11 @@ if (engine === undefined || esbuild === undefined) {
     arriving.dispose()
     still.dispose()
 
-    // --- marking while scrolling does not reload the list under the pointer ---
+    // --- a mark rebuilds the rows from what the reader holds, not from a load ---
     // Every mark used to be followed by a full /state load, which rebuilt the
     // rows, the count, and the digest text several times a second: the list
-    // that flashed while it was being read.
+    // that flashed while it was being read. The row still leaves at once, from
+    // the read set the reader published.
     host.items = [item('m1', 'Mark one'), item('m2', 'Mark two')]
     host.read = []
     host.starred = []
@@ -433,10 +427,11 @@ if (engine === undefined || esbuild === undefined) {
     await loaded(marker)
     const rowsBefore = marker.list.getList().length
     ok(rowsBefore === 2, 'the list starts with both rows', rowsBefore)
-    marker.reading.mark(['m1'], true, true)
+    marker.reading.mark(['m1'], true)
     await sleep(500)
     ok(host.marks.some((mark) => mark.ids.includes('m1')), 'the mark reaches the Host', host.marks)
-    ok(marker.list.getList().length === rowsBefore, 'and the rows the reader was on stay as they were', marker.list.getList().length)
+    ok(marker.list.getList().map((row) => row.id).join(',') === 'm2',
+      'and the read row leaves the list at once', ids(marker))
     marker.dispose()
 
     // --- a query the reader replaced is cancelled, not just ignored ---

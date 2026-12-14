@@ -43,11 +43,11 @@ export const STREAM_RETRY_MS = 60000
 /**
  * A set of ids whose every change bumps a counter.
  *
- * The list's cache key has to see two sets the reader never publishes — the
- * pointer's keeps and the arrivals a refresh is holding back — because both
- * decide which rows are listed. Bumping inside the set is what makes that a
- * property of the data rather than a rule every writer has to remember: a
- * mutation anywhere in the transport moves the key.
+ * The list's cache key has to see the arrivals a refresh is holding back, which
+ * the reader never publishes, because they decide which rows are listed.
+ * Bumping inside the set is what makes that a property of the data rather than a
+ * rule every writer has to remember: a mutation anywhere in the transport moves
+ * the key.
  */
 export class StampedSet extends Set<string> {
   /** How many changes the set has taken; read it, never set it. */
@@ -116,7 +116,7 @@ export interface Transport {
    * Mark rows, optimistically and in the next flush.
    * @returns settled when the Host has the flush; rejected when it did not.
    */
-  mark: (ids: string[], value: boolean, shown: ReadonlySet<string> | null) => Promise<void>
+  mark: (ids: string[], value: boolean) => Promise<void>
   star: (id: string, on: boolean) => Promise<void>
   /**
    * Tell the Host the reader opened or starred a row. The order that log feeds
@@ -147,16 +147,11 @@ export interface Transport {
   mount: () => void
   unmount: () => void
   dispose: () => void
-  clearSticky: () => void
-  /** Let go of rows a finished section no longer needs kept. */
-  release: (ids: readonly string[]) => boolean
-  /** Rows kept on screen only so the list stays put; the view reads this. */
-  readonly sticky: ReadonlySet<string>
   /** Arrivals held back until the reader leaves the position they would move. */
   readonly held: ReadonlySet<string>
   /**
-   * How many changes those two sets have taken. The list's cache key carries it,
-   * so a mutation anywhere in the transport rebuilds the rows without any writer
+   * How many changes the held set has taken. The list's cache key carries it, so
+   * a mutation anywhere in the transport rebuilds the rows without any writer
    * having to remember to.
    */
   rowStamp: () => number
@@ -173,8 +168,6 @@ export interface TransportRecord {
   t: Translate
   pendingRead: Set<string>
   pendingUnread: Set<string>
-  /** Read rows that stay in the Unread list until the scope changes. */
-  stickyRead: StampedSet
   /** Rows a refresh brought in while a surface was showing a list. */
   heldArrivals: StampedSet
   /** The first frame a (re)opened stream delivers is the baseline, not a change. */

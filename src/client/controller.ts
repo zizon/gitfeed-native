@@ -19,7 +19,7 @@ import {
   countInViewOf,
   listOf,
 } from './derive.js'
-import type { KeptReason, ReaderView } from './derive.js'
+import type { ReaderView } from './derive.js'
 import { RAIL_MAX, RAIL_MIN } from './constants.js'
 import { createPrefsCommands } from './prefs-commands.js'
 import { messageOf } from '../shared/errors.js'
@@ -195,7 +195,7 @@ function resetText(rec: ControllerRecord): void {
  * The controller's surface, grouped by what each part acts on.
  *
  * One flat object of forty-odd methods read as one thing, and nothing said which
- * of them belong together: `trimSticky` and `setRailWidth` were neighbours. The
+ * of them belong together: `releaseHeld` and `setRailWidth` were neighbours. The
  * groups are the nouns — the list's viewport bookkeeping, reading, marking,
  * scope, display preferences, sources, and the repository — so a call says what
  * it is about, and a new method has an obvious home instead of joining a list.
@@ -206,8 +206,6 @@ function apiOf(rec: ControllerRecord): Controller {
     countInView: function () { return countInView(rec) },
     heldCount: function () { return heldCount(rec) },
     setHold: function (surface, value) { setHold(rec, surface, value) },
-    releaseSticky: function (ids) { releaseSticky(rec, ids) },
-    trimSticky: function (ids) { return trimSticky(rec, ids) },
     releaseHeld: function () { return releaseHeld(rec) },
     // The article's own measurement, kept where a remount cannot drop it: the
     // list is what places the rows after the piece, so a piece that has answered
@@ -216,7 +214,7 @@ function apiOf(rec: ControllerRecord): Controller {
     setArticleHeight: function (id, height) { rec.articleHeights.set(id, height) },
   }
   const reading: Controller['reading'] = {
-    mark: function (ids, value, shown) { return mark(rec, ids, value, shown) },
+    mark: function (ids, value) { return mark(rec, ids, value) },
     select: function (id) { select(rec, id) },
     closeArticle: function () { return closeArticle(rec) },
     move: function (offset) { move(rec, offset) },
@@ -333,18 +331,6 @@ function dismissToast(rec: ControllerRecord): void {
   if (rec.ui.toast) setUi(rec, { toast: null })
 }
 
-/**
- * The rows the list keeps whatever its filter says, and why.
- * @param rec - the controller's record.
- * @returns one reason per row: the pointer's keep, and the article's.
- */
-function keptOf(rec: ControllerRecord): ReadonlyMap<string, KeptReason> {
-  const kept = new Map<string, KeptReason>()
-  for (const id of rec.transport.sticky) kept.set(id, 'pointer')
-  if (rec.ui.current) kept.set(rec.ui.current, 'open')
-  return kept
-}
-
 /** The list's inputs, gathered from the snapshot the reader publishes. */
 function view(rec: ControllerRecord): ReaderView {
   return {
@@ -355,7 +341,9 @@ function view(rec: ControllerRecord): ReaderView {
     query: rec.ui.query,
     searchIds: rec.ui.searchIds,
     feedId: rec.ui.feedId,
-    kept: keptOf(rec),
+    // The open article is the one row a filter is not allowed to take away: the
+    // block is drawn under it, and a piece must not lose the row it hangs off.
+    current: rec.ui.current,
     heldArrivals: rec.transport.held,
   }
 }
@@ -436,22 +424,21 @@ function groupKeyOf(rec: ControllerRecord, item: Item): string {
 
 /**
    * Mark items read or unread.
+   *
+   * A read row leaves the Unread list at once, whatever marked it: a row the
+   * scroll read is above the viewport by then, and the anchor holds the row
+   * under its edge, so the list does not move. The open article is the one
+   * exception, and it is not an exception to the mark: `listOf` keeps its row
+   * because the block is drawn under it, not because the mark asked to.
    * @param ids item ids.
    * @param value target state.
-   * @param [keepList] keep the affected rows in the list until the scope
-   * changes. Implicit marks (opening an article, scrolling past a row) keep
-   * them so nothing moves under the pointer; an explicit "mark these read"
-   * command drops them, because that is the feedback the reader asked for.
    */
-function mark(rec: ControllerRecord, ids: string[], value: boolean, keepList?: boolean): Promise<void> {
+function mark(rec: ControllerRecord, ids: string[], value: boolean): Promise<void> {
   const clean = (Array.isArray(ids) ? ids : []).filter(function (id) {
     return typeof id === 'string' && id.length > 0 && id.length < 64
   })
   if (!clean.length) return Promise.resolve()
-  // An implicit mark keeps the rows that are on screen; the transport applies
-  // the mark and holds those rows until the scope changes.
-  const shown = keepList && value ? new Set(getList(rec).map(function (item) { return item.id })) : null
-  const request = rec.transport.mark(clean, value, shown)
+  const request = rec.transport.mark(clean, value)
   // The transport already reconnected and told the reader what failed; most
   // callers are event handlers that never look at this promise.
   request.catch(function () { /* reported by the transport */ })
@@ -459,24 +446,14 @@ function mark(rec: ControllerRecord, ids: string[], value: boolean, keepList?: b
 }
 
 /**
-   * Forget the rows that were kept only so the current list would stay put, and
-   * let the arrivals that were waiting for the reader to move land with them.
+   * A scope change ends the reading context: waiting arrivals land, and a piece
+   * that is no longer part of the list closes instead of hanging off a row the
+   * new scope does not hold. A rebuild of the same scope never comes through
+   * here, which is what keeps an open piece across a refresh.
+   * @param rec - the controller's record.
    */
-function clearSticky(rec: ControllerRecord): void {
-  rec.transport.clearSticky()
-  rec.transport.releaseHeld()
-}
-
-/**
- * A scope change ends the reading context: the rows kept only to hold the list
- * still go, waiting arrivals land, and a piece that is no longer part of the
- * list closes instead of hanging off a row the new scope does not hold. A
- * rebuild of the same scope never comes through here, which is what keeps an
- * open piece across a refresh.
- * @param rec - the controller's record.
- */
 function scopeChanged(rec: ControllerRecord): void {
-  clearSticky(rec)
+  rec.transport.releaseHeld()
   closeArticle(rec)
 }
 
@@ -531,29 +508,8 @@ function countInView(rec: ControllerRecord): number {
     query: rec.ui.query,
     searchIds: rec.ui.searchIds,
     feedId: rec.ui.feedId,
-    kept: keptOf(rec),
+    current: rec.ui.current,
   })
-}
-
-/**
-   * Let go of rows a finished section no longer needs kept, and rebuild so the
-   * section leaves. The list asked for this once its fade is done.
-   */
-function releaseSticky(rec: ControllerRecord, ids: string[]): void {
-  rec.transport.release(ids)
-  bumpList(rec)
-}
-
-/**
-   * Drop the rows a scroll left behind. They were held so the list would not
-   * move under the pointer, and the anchor holds that now; the rebuild is
-   * skipped when nothing was actually held, so a scroll over rows that never
-   * stuck costs nothing.
-   */
-function trimSticky(rec: ControllerRecord, ids: string[]): boolean {
-  if (!rec.transport.release(ids)) return false
-  bumpList(rec)
-  return true
 }
 
 function bumpList(rec: ControllerRecord) {
@@ -624,7 +580,7 @@ function select(rec: ControllerRecord, id: string | null): void {
   setUi(rec, { current: id })
   ensureBody(rec, id)
   recordAttention(rec, 'open', id)
-  if (!rec.data.read.has(id)) void mark(rec, [id], true, true)
+  if (!rec.data.read.has(id)) void mark(rec, [id], true)
 }
 
 /**
@@ -677,11 +633,9 @@ function toggleRead(rec: ControllerRecord): void {
   const id = rec.ui.current
   if (!id) return
   const isRead = rec.data.read.has(id)
-  // Marking read keeps the row where it is, the way opening an article does:
-  // the section fade or the band trim lets it go once it is out of the way.
-  // Marking unread puts it back, so that direction rebuilds at once.
-  void mark(rec, [id], !isRead, !isRead)
-  if (isRead) bumpList(rec)
+  // The mark publishes the new read set and the new list in one step, so the row
+  // leaves (or comes back) in the same render, whichever direction it went.
+  void mark(rec, [id], !isRead)
 }
 
 /**
@@ -723,9 +677,9 @@ function escape(rec: ControllerRecord): void {
     closeArticle(rec)
     return
   }
-  // Clearing the scope is a scope change like any other: the rows the old
-  // scope kept reachable go with it.
-  if (rec.ui.query || rec.ui.feedId) clearSticky(rec)
+  // Clearing the scope is a scope change like any other: the arrivals the old
+  // scope held back land with it.
+  if (rec.ui.query || rec.ui.feedId) rec.transport.releaseHeld()
   rec.searchSeq += 1
   if (rec.searchAbort) rec.searchAbort.abort()
   setUi(rec, { query: '', feedId: null, searchIds: null })
@@ -738,8 +692,7 @@ function escape(rec: ControllerRecord): void {
 function runScopeMark(rec: ControllerRecord, ids: string[]): void {
   if (!ids.length) return
   rec.lastScopeMark = ids.slice()
-  void mark(rec, ids, true, false)
-  bumpList(rec)
+  void mark(rec, ids, true)
   toast(rec, rec.t('toast.marked', { n: ids.length }), false, true)
 }
 
@@ -776,8 +729,7 @@ function undoMark(rec: ControllerRecord): void {
   const last = rec.lastScopeMark
   rec.lastScopeMark = null
   if (!last || !last.length) return
-  void mark(rec, last, false, false)
-  bumpList(rec)
+  void mark(rec, last, false)
   toast(rec, rec.t('toast.unmarked', { n: last.length }))
 }
 

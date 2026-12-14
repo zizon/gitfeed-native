@@ -59,14 +59,14 @@ not carry its own theme setting.
   section header sticks to the top while its section is in view and carries
   that section's actions — `Mark {n} read`, plus `Move` and `Unsubscribe` when
   the section is a source. Rows are virtualized at fixed heights.
-  A row that is marked read stays in the Unread list while it is still under
-  the pointer, so nothing shifts under it while reading; then it goes without
-  the list moving: a grouped section fades where it stands and leaves once
-  nothing in it is unread — except the section the open article is in, which
-  keeps its rows until the reader closes it, opens another, or scrolls the
-  whole piece out of the window — and a flat list lets rows go in one batch as
-  they scroll out of the mounted band. A feed or folder that was on screen stays
-  in the Feeds list for the same reason.
+  A row that is marked read leaves the Unread list at once, whatever marked it.
+  The rows scrolling reads are already above the window when they go, and the
+  viewport is anchored to the row under its top edge, so the list does not move
+  as they leave. The one row a filter may not take away is the open article's:
+  the block is drawn under it, so it stays listed until the piece closes, and
+  then it goes the way any read row does. A feed or folder that was on screen
+  stays in the Feeds list for the same reason the open row does: the reader is
+  looking at it.
   An empty list says what it is empty of and offers the way out: *All caught up*
   with **Show all**, *No matches for “…”* with **Clear search**, *No feeds yet*
   pointing at the Feeds list, *No items yet* with **Refresh**. While the Host is
@@ -165,16 +165,15 @@ the flow. Closing on the way out is the same close the control and `Esc` make �
 compensated out of the offset, so the rows on screen stay where they were — and
 the row then leaves the way any read row does.
 
-Three things follow from "nothing moves under the pointer". A row that has been
-read stays listed until something else rebuilds the list, so the header counts
+Three things follow from "nothing moves under the pointer". The header counts
 what the view **has** rather than what the list happens to hold: it is counted
-from the archive, which is why it falls as the reading does instead of in jumps
-when a rebuild finally releases those rows. A mark burst does not reload the
-state behind it — the reader already holds the change it sent, and refetching
-rebuilt the rows, the count, and the digest text under the pointer several
-times a second while scrolling. And a refresh holds its new rows back while a
-surface shows a list: the count says they are there, and the bar offers them.
-An empty list has no spot to protect, so its arrivals land at once.
+from the archive, so it is already right in the frame a read row leaves in. A
+mark burst does not reload the state behind it — the reader already holds the
+change it sent, and the rows rebuild from that change rather than from a
+refetch that rebuilt the digest text under the pointer several times a second
+while scrolling. And a refresh holds its new rows back while a surface shows a
+list: the count says they are there, and the bar offers them. An empty list has
+no spot to protect, so its arrivals land at once.
 
 - **Sections hold one order.** Grouped sections follow the rail's order over
   sources (below) instead of being re-ranked by item count. Ranking by size
@@ -195,11 +194,12 @@ An empty list has no spot to protect, so its arrivals land at once.
   estimate a first frame draws from is not a position.
 - **A filter is a new list.** Switching between Unread, All, and Starred (or
   changing the search, the source, or the grouping) starts that list at its own
-  top instead of anchoring a row from the one being left. Read rows leave the
-  Unread list when the reader returns to it, so anchoring a list that just got
-  shorter could land the band past its end — on the gap before the end screen,
-  with nothing in it. The same change closes the open piece: the row it hung off
-  is not in the new list, and keeping its block would put a piece the reader did
+  top instead of anchoring a row from the one being left. The new list can hold
+  fewer rows than the old one — a filter change while reading empties it, a
+  source change narrows it — and anchoring to a row the shorter list does not
+  reach would land the band past its end, on the gap before the end screen, with
+  nothing in it. The same change closes the open piece: the row it hung off is
+  not in the new list, and keeping its block would put a piece the reader did
   not choose at the top of a list it does not belong to.
 - **Arrivals wait for the reader.** A fetch brings rows older than the newest
   ones on screen — feeds that were quiet for an hour deliver an hour's worth —
