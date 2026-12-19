@@ -9,6 +9,7 @@ import {
   IconUploadOutlineRegular,
   IconWarningOutlineRegular,
   Input,
+  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { IconFolder } from '../icons.js'
 import { useConfirmRow } from '../dom-hooks.js'
@@ -327,17 +328,7 @@ function FeedRow({ feed, count, selected, rail }: {
 
   return (
     <div className={`gf-feed${selected ? ' on' : ''}${feed.error ? ' error' : ''}`}>
-      <button
-        type="button"
-        className="gf-feed-main"
-        title={feed.error || feed.url || ''}
-        onClick={function () { rail.onPick(feed.id) }}
-      >
-        <span className="name">{feed.title}</span>
-        {feed.error
-          ? <span className="gf-danger" title={feed.error}><IconWarningOutlineRegular size={12} /></span>
-          : null}
-      </button>
+      <FeedMain feed={feed} reason={feed.error ? t('toast.failed', { error: feed.error }) : null} onPick={rail.onPick} />
       <span className="count">{count ? String(count) : ''}</span>
       <FeedActions
         feed={feed}
@@ -350,6 +341,42 @@ function FeedRow({ feed, count, selected, rail }: {
         onRemove={rail.onAsk}
       />
     </div>
+  )
+}
+
+/**
+ * A feed's name, and the reason it last failed under it: the row has to say
+ * what happened without a hover, because the hand that reaches for the row's
+ * actions would otherwise replace the only note of it with an action tooltip.
+ * When the line is ellipsized, its own tooltip gives the whole reason; a
+ * native title would paint under the action bubble instead of waiting its turn.
+ */
+function FeedMain({ feed, reason, onPick }: {
+  feed: Feed
+  reason: string | null
+  onPick: (id: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      className="gf-feed-main"
+      title={reason === null ? (feed.url || '') : undefined}
+      onClick={function () { onPick(feed.id) }}
+    >
+      <span className="gf-feed-text">
+        <span className="name">{feed.title}</span>
+        {reason === null
+          ? null
+          : (
+            <Tooltip label={reason} side="bottom" delayMs={300} maxWidth={320} portal onlyWhenClipped>
+              <span className="gf-feed-error">
+                <IconWarningOutlineRegular size={12} />
+                <span className="gf-feed-error-text">{reason}</span>
+              </span>
+            </Tooltip>
+          )}
+      </span>
+    </button>
   )
 }
 

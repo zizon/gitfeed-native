@@ -141,11 +141,23 @@ export const PANES = `
   user-select: none;
 }
 .gf-feedrail.compact .gf-feed { height: calc(26px + var(--dsh-content-font-delta, 0px)); border-radius: var(--dsw-radius-sm); }
+/* A failed row prints the reason under the name, so it grows instead of
+   clipping the second line to the fixed row. */
+.gf-feed.error {
+  height: auto;
+  min-height: calc(32px + var(--dsh-content-font-delta, 0px));
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.gf-feedrail.compact .gf-feed.error {
+  height: auto;
+  min-height: calc(26px + var(--dsh-content-font-delta, 0px));
+}
 .gf-feed.on {
   background: var(--dsw-specific-sidebar-nav-item-active);
   color: var(--dsw-alias-label-primary);
 }
-.gf-feed.error .name { color: var(--dsw-alias-state-error-primary); }
+.gf-feed.error .name, .gf-feed.error .gf-feed-error { color: var(--dsw-alias-state-error-primary); }
 @media (hover: hover) {
   .gf-feed:hover:not(.on) { background: var(--dsw-alias-interactive-bg-hover); }
 }
@@ -157,6 +169,29 @@ export const PANES = `
   white-space: nowrap;
   font-size: 13px;
   line-height: 20px;
+}
+.gf-feed .gf-feed-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.gf-feed .gf-feed-text .name { flex: none; }
+.gf-feed .gf-feed-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 14px;
+}
+.gf-feed .gf-feed-error svg { flex: none; }
+.gf-feed .gf-feed-error-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gf-feed .count {
   flex: none;
@@ -189,8 +224,16 @@ export const PANES = `
 .gf-popover .gf-rail-actions { background: var(--dsw-specific-menu); }
 .gf-feed:hover .gf-rail-actions,
 .gf-feed:focus-within .gf-rail-actions { visibility: visible; }
-.gf-feed:hover .count,
-.gf-feed:focus-within .count { visibility: hidden; }
+.gf-feed:hover:has(.gf-rail-actions) .count,
+.gf-feed:focus-within:has(.gf-rail-actions) .count { display: none; }
+/* While the strip is on the row, the text keeps to the room left of it, so a
+   long name (and the failure line under it) ends in an ellipsis instead of
+   running beneath the glyphs. The strip is 24px per action, 2px between them,
+   and 4px of inset; the mark-read action only exists when the count is there. */
+.gf-feed:hover:has(.gf-rail-actions) .gf-feed-main,
+.gf-feed:focus-within:has(.gf-rail-actions) .gf-feed-main { padding-right: 60px; }
+.gf-feed:hover:has(.gf-rail-check) .gf-feed-main,
+.gf-feed:focus-within:has(.gf-rail-check) .gf-feed-main { padding-right: 86px; }
 @media (hover: hover) {
   .gf-feed:hover:not(.on) .gf-rail-actions { background: var(--dsw-alias-interactive-bg-hover); }
 }
@@ -201,7 +244,12 @@ export const PANES = `
     visibility: visible;
     background: none;
   }
-  .gf-feed:hover .count, .gf-feed:focus-within .count { visibility: visible; }
+  .gf-feed:hover:has(.gf-rail-actions) .count,
+  .gf-feed:focus-within:has(.gf-rail-actions) .count { display: inline; }
+  .gf-feed:hover:has(.gf-rail-actions) .gf-feed-main,
+  .gf-feed:focus-within:has(.gf-rail-actions) .gf-feed-main,
+  .gf-feed:hover:has(.gf-rail-check) .gf-feed-main,
+  .gf-feed:focus-within:has(.gf-rail-check) .gf-feed-main { padding-right: 0; }
 }
 /* Row actions sit on the row the way "mark this source read" does: always
    there, tertiary until the pointer is on it, destructive color only under the

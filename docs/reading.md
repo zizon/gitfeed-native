@@ -13,20 +13,24 @@ not carry its own theme setting.
 
 - **Filters**: Unread / All / Starred.
 - **Search** over title, summary, and feed title, answered by the Host.
-- **Feeds**: folders from the OPML import, collapsible; unread counts; error
-  marks; one "Add feed" row that opens the form. A feed row's actions — move it
-  to another folder, mark it read, unsubscribe — ride over the row's trailing
-  edge and appear on the row the pointer or the keyboard is on, so the name has
-  the row's width at rest; a device with no hover keeps them in view. Unsubscribe
-  is destructive only under its own glyph, and asks in place before it removes
-  the subscription; that confirm takes the keyboard while it is up, so `Esc`
-  cancels it instead of closing the page behind it. A feed that failed stays
-  listed even with nothing unread, and so does its folder: a broken source is the
-  one thing the reader has to be able to see. An unsubscribe is a statement about
-  future updates: the articles the source already delivered stay in both stores,
-  and because the list draws only the sources that are followed, the section
-  leaves the list while its rows stay on disk. Subscribing again brings them back
-  with their read marks. That row is the only unsubscribe entry.
+- **Feeds**: folders from the OPML import, collapsible; unread counts; a source
+  whose last fetch failed turns red and prints why under its name (for example
+  `Failed: HTTP 429`), so the reason is readable without hovering, and the line
+  shows its whole message in a tooltip when it is ellipsized. One "Add feed" row
+  opens the form. A feed row's actions — move it to another folder, mark it
+  read, unsubscribe — take the count's place in the row while the pointer or
+  the keyboard is on it, so the name and the failure line shorten with an
+  ellipsis before the glyphs instead of running under them; a device with no
+  hover keeps the actions in view. Unsubscribe is destructive only under its own
+  glyph, and asks in place before it removes the subscription; that confirm
+  takes the keyboard while it is up, so `Esc` cancels it instead of closing the
+  page behind it. A feed that failed stays listed even with nothing unread, and
+  so does its folder: a broken source is the one thing the reader has to be
+  able to see. An unsubscribe is a statement about future updates: the articles
+  the source already delivered stay in both stores, and because the list draws
+  only the sources that are followed, the section leaves the list while its rows
+  stay on disk. Subscribing again brings them back with their read marks. That
+  row is the only unsubscribe entry.
 - **Importing and exporting**: below **Add feed**, **Import / export…** opens the
   app's own dialog. It asks in order — a numbered **Choose an OPML file** step with
   a drop target and a browse button, then **What should it do?** as two described

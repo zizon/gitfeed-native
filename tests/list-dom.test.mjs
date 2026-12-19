@@ -646,12 +646,21 @@ if (esbuild === undefined || dom === null) {
       const waitsForFile = [...host.querySelectorAll('button')].some((button) => (
         button.disabled && button.textContent === t('subs.chooseFirst')
       ))
+      // A row whose feed last failed carries the reason as text of its own,
+      // not only as the title of its button (which the hover actions cover).
+      const failedRow = host.querySelector('.gf-feed.error')
+      const failedText = failedRow === null ? null : failedRow.querySelector('.gf-feed-error').textContent
+      const failedTitle = failedRow === null ? null : failedRow.querySelector('.gf-feed-main').getAttribute('title')
       await act(async function () { railRoot.unmount() })
-      return { names: names, fold: fold, imports: imports, dialog: dialog, steps: steps, waitsForFile: waitsForFile }
+      return {
+        names: names, fold: fold, imports: imports, dialog: dialog, steps: steps, waitsForFile: waitsForFile,
+        failedText: failedText, failedTitle: failedTitle,
+      }
     }
 
     const full = await renderRail(railEnv({}))
     ok(full.fold, 'the full rail folds from its own header corner')
+    ok(full.failedText === null, 'a healthy rail prints no failure line', full.failedText)
     const compactRail = await renderRail(railEnv({}, true))
     ok(!compactRail.fold, 'the compact rail carries no page fold')
     ok(full.imports && compactRail.imports, 'the rail offers an OPML import beside Add feed')
@@ -688,6 +697,10 @@ if (esbuild === undefined || dom === null) {
     }))
     ok(JSON.stringify(failing.names.slice(3)) === JSON.stringify(['Paperwork', 'Broken']),
       'a broken feed is drawn with nothing unread, and its folder opens for it', failing.names)
+    ok(failing.failedText === t('toast.failed', { error: 'HTTP 404' }),
+      'and the row prints the failure reason under the feed name, where a hover is not needed to read it', failing.failedText)
+    ok(failing.failedTitle === null,
+      'the row carries no native title for the error, so the action tooltip below it is the only bubble', failing.failedTitle)
 
     // --- Replace names what it would remove, and asks twice ---
     // The review's two facts: the hint counted the whole list instead of what

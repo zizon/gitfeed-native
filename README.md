@@ -279,11 +279,12 @@ language are in [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob
 
 - **Filters**: Unread / All / Starred, with search over title, summary, and feed
   title answered by the Host.
-- **Sources**: folders from the OPML import, collapsible, with unread counts and
-  error marks. A feed row's actions — move to a folder, mark it read,
-  unsubscribe — appear on the row the pointer or the keyboard is on, and a feed
-  that failed stays listed even with nothing unread. The source list folds to a
-  32px spine from the panel toggle in its own header. Beside **Add feed**,
+- **Sources**: folders from the OPML import, collapsible, with unread counts; a
+  source whose last fetch failed turns red and prints the reason under its name.
+  A feed row's actions — move to a folder, mark it read, unsubscribe — appear on
+  the row the pointer or the keyboard is on, and a feed that failed stays listed
+  even with nothing unread. The source list folds to a 32px spine from the panel
+  toggle in its own header. Beside **Add feed**,
   **Import / export…** opens a dialog that numbers the choice: a file to drop or
   pick, then merge or replace with what each does written out; **Replace** says
   how many subscriptions the file leaves out and asks for a second press. The
