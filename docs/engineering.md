@@ -211,19 +211,23 @@ a file that outgrows it splits along the seams the steps already have.
 
 ## Harness compatibility
 
-The package declares `engines.dsh: ^0.3.0-rc.1`, copied from the running
+The package declares `engines.dsh: ^0.4.0-alpha.1`, copied from the running
 Harness. The floor is a build fact rather than a migration: the Client compiles
 against that release's `@deepseek-ai/dsh-client-ui-primitives` and
 `@deepseek-ai/dsh-client-store`, so a Host answering those modules with older
-rows is not a Host this build was checked on. The 0.3.0 upgrade guides were read
-against the plugin's surfaces and none changes one — `exec-host-rename` renames
-`ToolDefinition.environment` to `host`, and neither of the two tool definitions
-declares an execution environment; the Host services the row injects
+rows is not a Host this build was checked on. The upgrade guides from
+0.3.0-rc.1 through 0.4.0-alpha.1 were read against the plugin's surfaces and
+none changes one: `workspace-client-environments` changes workspace faces and
+directory pickers the Client does not use, `cordis-event-options` changes
+listener options while no listener passes the boolean shorthand, and
+`job-registry-detach` affects the Harness job registry rather than gitfeed's
+own timer-driven jobs. The Host services the row injects
 (`webServer`, `timer`, `tools`, `settings`, `systemPrompt`, `skills`) and the
 Client's (`slots`, `locale`, `sidebarRightTabs`, `sidebarRight`) keep their
-names. A Harness below the floor is served by the previous line — `3.13.4` is
-the last release for a 0.2.x Host, and the plugin manager refuses this one
-there. Inside the floor the Host admission path still handles both generations:
+names. A Harness below the floor is served by the previous lines — `3.13.7` is
+the last release for a 0.3.x Host and `3.13.4` for a 0.2.x Host, and the plugin
+manager refuses this one there. Inside the floor the Host admission path still
+handles both generations:
 Connection's `requestRejection` before 0.2.2, the web server's authentication
 from 0.2.2 on.
 
