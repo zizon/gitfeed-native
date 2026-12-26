@@ -540,4 +540,7 @@ too.
 
 ## License
 
-MIT — see [LICENSE](https://github.com/zizon/gitfeed-native/blob/main/LICENSE).
+[MIT + No Capture License (MITNC-1.1)](https://github.com/the-shop/mitnc) — see
+[LICENSE](https://github.com/zizon/gitfeed-native/blob/main/LICENSE). It is
+source-available rather than OSI open source: MIT-style rights for everyone
+except the Excluded Parties the license defines.
