@@ -265,6 +265,10 @@ export const PANES = `
   .gf .gf-rail-x:hover { color: var(--dsw-alias-state-error-primary); }
 }
 .gf-folder { margin-top: 2px; }
+.gf-folder.on .gf-folder-row {
+  background: var(--dsw-specific-sidebar-nav-item-active);
+  color: var(--dsw-alias-label-primary);
+}
 /* A row is a container: its name is a button of its own and the row's actions
    are siblings, so a row never announces its buttons' labels as its name. */
 .gf-feed-main {

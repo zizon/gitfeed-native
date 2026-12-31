@@ -94,6 +94,7 @@ export function FeedRail({ state, controller, t, compact, onPick }: FeedRailProp
         feeds={shown}
         counts={grouped.counts}
         selected={state.feedId}
+        currentFolder={state.folder}
         rail={rail}
       />,
     )
@@ -195,7 +196,7 @@ function useRailTree(state: ClientState): {
   seen: { feeds: Set<string>; folders: Set<string> }
   folderOpenOf: (name: string, unread: number, failing: number) => boolean
 } {
-  const scopeKey = `${state.filter}\u0000${state.feedId || ''}`
+  const scopeKey = `${state.filter}\u0000${state.feedId || ''}\u0000${state.folder || ''}`
   const seenRef = useRef<{ key: string; feeds: Set<string>; folders: Set<string> }>({
     key: '', feeds: new Set(), folders: new Set(),
   })

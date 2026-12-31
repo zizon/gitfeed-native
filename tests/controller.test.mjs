@@ -86,6 +86,7 @@ if (engine === undefined || esbuild === undefined) {
       items: [],
       read: [],
       starred: [],
+      feeds: null,
       marks: [],
       stars: [],
       attention: [],
@@ -153,7 +154,7 @@ if (engine === undefined || esbuild === undefined) {
         version: `v${host.items.length}-${host.read.length}`,
         itemsVersion: `m${host.items.length}`,
         items: host.items,
-        feeds: [feed],
+        feeds: host.feeds || [feed],
         read: host.read.slice(),
         starred: host.starred.slice(),
         reader: { hideEmptyFeeds: true, markReadOnScroll: true, groupBy: 'none' },
@@ -571,6 +572,66 @@ if (engine === undefined || esbuild === undefined) {
     ok(beforeDigest.length > 0 && beforeDigest !== afterDigest,
       'a summary replaced in place is digested again, not served from the cache', [beforeDigest, afterDigest])
     digesting.dispose()
+
+    // --- a section title opens its group, read and unread ---
+    const feedTwo = { id: 'f2', title: 'Feed two', folder: 'Weekly', siteUrl: null, url: null, error: null, checkedAt: null }
+    const feedThree = { id: 'f3', title: 'Feed three', folder: null, siteUrl: null, url: null, error: null, checkedAt: null }
+    host.feeds = [feed, feedTwo, feedThree]
+    host.items = [
+      item('n1', 'News one'),
+      Object.assign(item('w1', 'Weekly one'), { feed: 'f2' }),
+      Object.assign(item('u1', 'Loose one'), { feed: 'f3' }),
+    ]
+    host.read = ['n1']
+    host.starred = []
+    const sectioned = createController(t, createPrefs())
+    await loaded(sectioned)
+    ok(ids(sectioned).join(',') === 'w1,u1', 'the unread list starts without the read row', ids(sectioned))
+
+    sectioned.scope.openGroup('folder', 'News')
+    ok(
+      sectioned.get().folder === 'News' && sectioned.get().feedId === null && sectioned.get().filter === 'all',
+      'a folder section opens under All with no source scope',
+      { folder: sectioned.get().folder, feedId: sectioned.get().feedId, filter: sectioned.get().filter },
+    )
+    ok(ids(sectioned).join(',') === 'n1', 'and lists the folder\'s read rows along with the unread ones', ids(sectioned))
+    ok(sectioned.list.countInView() === 1, 'the header count includes them', sectioned.list.countInView())
+
+    sectioned.scope.setFilter('unread')
+    ok(ids(sectioned).join(',') === '', 'the Unread tab still filters inside the folder', ids(sectioned))
+    sectioned.scope.openGroup('folder', 'News')
+    ok(ids(sectioned).join(',') === 'n1', 'opening the same section returns it to All', ids(sectioned))
+
+    sectioned.scope.openGroup('folder', t('feed.uncategorized'))
+    ok(ids(sectioned).join(',') === 'u1', 'a folderless section opens its own source', ids(sectioned))
+    sectioned.scope.openGroup('feed', 'f2')
+    ok(
+      ids(sectioned).join(',') === 'w1' && sectioned.get().feedId === 'f2' && sectioned.get().folder === null,
+      'a source section opens that source under All',
+      { rows: ids(sectioned), feedId: sectioned.get().feedId, folder: sectioned.get().folder },
+    )
+
+    sectioned.reading.escape()
+    ok(
+      sectioned.get().feedId === null && sectioned.get().folder === null,
+      'Escape leaves both the source and the folder scope',
+      { feedId: sectioned.get().feedId, folder: sectioned.get().folder },
+    )
+
+    sectioned.scope.openGroup('folder', 'News')
+    sectioned.scope.selectFeed(null)
+    ok(sectioned.get().folder === null, 'All items clears a folder scope as well as a source one', sectioned.get().folder)
+
+    // The last source leaving a folder takes the group with it; a scope left
+    // pointing at a group that no longer exists would only be an empty view.
+    sectioned.scope.openGroup('folder', 'Weekly')
+    host.feeds = [feed, feedThree]
+    host.items = [item('n1', 'News one'), Object.assign(item('u1', 'Loose one'), { feed: 'f3' })]
+    await loaded(sectioned)
+    ok(sectioned.get().folder === null, 'a folder scope is dropped when its last source moves out', sectioned.get().folder)
+    ok(ids(sectioned).join(',') === 'n1,u1', 'and the list falls back to every folder under the same filter', ids(sectioned))
+    sectioned.dispose()
+    host.feeds = null
 
     // --- a queued mark is sent before the surface goes ---
     const before = host.marks.length

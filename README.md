@@ -92,10 +92,11 @@ only be marked.
 The Feeds panel keeps the same three marks on a feed's own row, which is how a
 feed is managed without opening it, and no row shows a count twice.
 
-A single selected source is marked from its own row, so the floating bar speaks
-only for a wider view: an active search (`Mark results read`) or the whole
-library (`Mark all read`). Its ▾ appears only when the other of those two
-exists, and the library-wide entry needs a second, differently placed click.
+A selected source, or an open folder section, is marked from its own header, so
+the floating bar speaks only for a wider view: an active search
+(`Mark results read`) or the whole library (`Mark all read`). Its ▾ appears only
+when the other of those two exists, and the library-wide entry needs a second,
+differently placed click.
 The toast that follows carries **Undo**. No key marks in bulk.
 
 Background refresh: the rail's second bar ends with the age of the last run
@@ -296,7 +297,10 @@ language are in [`docs/reading.md`](https://github.com/zizon/gitfeed-native/blob
   fetched straight away.
 - **List**: one row per item — title, feed and age, one-line digest — grouped by
   folder or source on request. The section header sticks while its section is in
-  view and carries that section's marks. An empty list says what it is empty of
+  view and carries that section's marks; its title is a control that opens the
+  whole group under **All**, so a folder shows every feed's read and unread rows
+  together. **All items** in the Feeds list, or `Esc`, leaves that view. An empty
+  list says what it is empty of
   (*All caught up*, *No matches for “…”*, *No feeds yet*, *No items yet*) and
   offers the control that leaves it; a query the Host has not answered yet reads
   **Searching…**.

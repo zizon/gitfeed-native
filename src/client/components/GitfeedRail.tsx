@@ -156,7 +156,9 @@ function RailBar({ state, controller, t, searchRef, feedsOpen, menuOpen, onToggl
   feedTriggerRef: RefObject<HTMLButtonElement | null>
   moreRef: RefObject<HTMLSpanElement | null>
 }) {
-  const feedLabel = state.feedId ? controller.feeds.feedTitle(state.feedId) : t('feed.all')
+  const feedLabel = state.feedId
+    ? controller.feeds.feedTitle(state.feedId)
+    : state.folder || t('feed.all')
   const fetchRunning = !!jobOf(state, 'fetch')?.running
   return (
     <>

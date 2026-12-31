@@ -500,7 +500,7 @@ export function useListRows(state: ClientState, controller: Controller, t: Trans
   // source starts the reader at its own top instead of anchoring a row from the
   // list they just left — a filter change to a shorter list would otherwise
   // land past its end.
-  const scopeKey = `${groupBy}\u0000${state.filter}\u0000${state.query}\u0000${state.feedId || ''}`
+  const scopeKey = `${groupBy}\u0000${state.filter}\u0000${state.query}\u0000${state.feedId || ''}\u0000${state.folder || ''}`
   return {
     counts: counts, entries: entries, offsets: offsets, groupFloor: groupFloor,
     itemIndex: itemIndex, articleIndex: articleIndex, total: total, scopeKey: scopeKey,

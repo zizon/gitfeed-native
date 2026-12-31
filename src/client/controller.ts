@@ -10,7 +10,7 @@
  */
 
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { GroupBy, Item } from '../shared/types.js'
+import type { Feed, GroupBy, Item } from '../shared/types.js'
 import type { Translate } from './locales.js'
 import {
   feedFolder,
@@ -71,6 +71,7 @@ function initialUi(saved: Prefs, groupBy: GroupBy | null, railHidden: boolean): 
     query: '',
     searchIds: null,
     feedId: null,
+    folder: null,
     current: null,
     groupBy: groupBy,
     hideEmpty: saved.hideEmpty,
@@ -233,6 +234,7 @@ function apiOf(rec: ControllerRecord): Controller {
   }
   const scope: Controller['scope'] = {
     selectFeed: function (id) { selectFeed(rec, id) },
+    openGroup: function (groupBy, key) { openGroup(rec, groupBy, key) },
     setFilter: function (filter) { setFilter(rec, filter) },
     setQuery: function (query) { setQuery(rec, query) },
   }
@@ -291,6 +293,17 @@ function get(rec: ControllerRecord): ClientState {
 function commit(rec: ControllerRecord, dataPatch: Partial<ReaderData> | null, uiPatch: Partial<ReaderUi> | null): void {
   if (dataPatch) rec.data = Object.assign({}, rec.data, dataPatch)
   if (uiPatch) rec.ui = Object.assign({}, rec.ui, uiPatch)
+  // A folder scope names a group the reader opened. When its last source has
+  // left the folder, the group is gone: drop the scope instead of leaving an
+  // empty view with no section left to click.
+  if (rec.ui.folder && dataPatch && dataPatch.feeds) {
+    const folder = rec.ui.folder
+    const uncategorized = rec.t('feed.uncategorized')
+    const remains = rec.data.feeds.some(function (feed) {
+      return (feed.folder || uncategorized) === folder
+    })
+    if (!remains) rec.ui = Object.assign({}, rec.ui, { folder: null })
+  }
   rec.store.set(Object.assign({}, rec.data, rec.ui))
 }
 
@@ -341,6 +354,9 @@ function view(rec: ControllerRecord): ReaderView {
     query: rec.ui.query,
     searchIds: rec.ui.searchIds,
     feedId: rec.ui.feedId,
+    folder: rec.ui.folder,
+    feeds: rec.data.feedMap,
+    uncategorized: rec.t('feed.uncategorized'),
     // The open article is the one row a filter is not allowed to take away: the
     // block is drawn under it, and a piece must not lose the row it hangs off.
     current: rec.ui.current,
@@ -355,7 +371,8 @@ function getList(rec: ControllerRecord): Item[] {
   // schedule polling, and rebuilding the rows for those would hand the list
   // a fresh array on every quiet refresh.
   const key = [
-    rec.ui.filter, rec.ui.query, rec.ui.feedId || '', rec.ui.listEpoch, rec.ui.current || '',
+    rec.ui.filter, rec.ui.query, rec.ui.feedId || '', rec.ui.folder || '', rec.ui.listEpoch, rec.ui.current || '',
+    feedsKey(rec.data.feeds, rec.t('feed.uncategorized')),
     // The keeps and the held arrivals decide which rows are listed, and neither
     // is published: the transport's stamp is what makes a change to them move
     // the key. Without it, a release or an arrival landed in the list only
@@ -366,6 +383,13 @@ function getList(rec: ControllerRecord): Item[] {
     rec.listCache = { key: key, items: listOf(view(rec)) }
   }
   return rec.listCache.items
+}
+
+/** The source facts a folder scope reads: each source, and where it groups. */
+function feedsKey(feeds: readonly Feed[], uncategorized: string): string {
+  return feeds.map(function (feed) {
+    return `${feed.id}\u0001${feed.title}\u0001${feed.folder || uncategorized}`
+  }).join('\u0002')
 }
 
 /**
@@ -508,6 +532,9 @@ function countInView(rec: ControllerRecord): number {
     query: rec.ui.query,
     searchIds: rec.ui.searchIds,
     feedId: rec.ui.feedId,
+    folder: rec.ui.folder,
+    feeds: rec.data.feedMap,
+    uncategorized: rec.t('feed.uncategorized'),
     current: rec.ui.current,
   })
 }
@@ -596,8 +623,24 @@ function closeArticle(rec: ControllerRecord): boolean {
 }
 
 function selectFeed(rec: ControllerRecord, id: string | null): void {
-  if ((id || null) !== rec.ui.feedId) scopeChanged(rec)
-  setUi(rec, { feedId: id || null })
+  const next = id || null
+  if (next !== rec.ui.feedId || rec.ui.folder !== null) scopeChanged(rec)
+  setUi(rec, { feedId: next, folder: null })
+}
+
+/**
+ * Open a section header's group: its own rows, read and unread. A folder keeps
+ * every feed under it; a source is its own scope. Both clear the other scope.
+ * @param rec - the controller's record.
+ * @param groupBy - the grouping the clicked section belongs to.
+ * @param key - the section's key in that grouping.
+ */
+function openGroup(rec: ControllerRecord, groupBy: GroupBy, key: string): void {
+  if (groupBy === 'none' || !key) return
+  const feedId = groupBy === 'feed' ? key : null
+  const folder = groupBy === 'folder' ? key : null
+  if (feedId !== rec.ui.feedId || folder !== rec.ui.folder || rec.ui.filter !== 'all') scopeChanged(rec)
+  setUi(rec, { feedId: feedId, folder: folder, filter: 'all' })
 }
 
 function setFilter(rec: ControllerRecord, filter: Filter): void {
@@ -679,10 +722,10 @@ function escape(rec: ControllerRecord): void {
   }
   // Clearing the scope is a scope change like any other: the arrivals the old
   // scope held back land with it.
-  if (rec.ui.query || rec.ui.feedId) rec.transport.releaseHeld()
+  if (rec.ui.query || rec.ui.feedId || rec.ui.folder) rec.transport.releaseHeld()
   rec.searchSeq += 1
   if (rec.searchAbort) rec.searchAbort.abort()
-  setUi(rec, { query: '', feedId: null, searchIds: null })
+  setUi(rec, { query: '', feedId: null, folder: null, searchIds: null })
 }
 
 /**

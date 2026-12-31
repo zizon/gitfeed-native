@@ -88,6 +88,24 @@ export const LIST = `
 .gf-listpane[data-article-open] .gf-group { position: static; }
 
 .gf-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-group-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .gf-group-open:hover { color: var(--dsw-alias-label-primary); text-decoration: underline; text-underline-offset: 2px; }
+}
+.gf-group-open.on { color: var(--dsw-alias-label-primary); }
+.gf-group-open:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-xs);
+}
 .gf-group-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .gf-group-unsub { color: var(--dsw-alias-label-tertiary); }
 @media (hover: hover) {

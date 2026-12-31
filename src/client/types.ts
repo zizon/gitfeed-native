@@ -59,6 +59,8 @@ export interface ReaderUi {
    */
   searchIds: { query: string; ids: Set<string> } | null
   feedId: string | null
+  /** The folder the list is scoped to, or null when it spans every folder. */
+  folder: string | null
   current: string | null
   groupBy: GroupBy | null
   hideEmpty: boolean | null
@@ -142,9 +144,16 @@ export interface ControllerMarks {
   undoMark(): void
 }
 
-/** What the list is showing: the filter, the query, the source. */
+/** What the list is showing: the filter, the query, the source or folder. */
 export interface ControllerScope {
   selectFeed(id: string | null): void
+  /**
+   * Open one section's group under the All filter: a folder shows every feed
+   * it holds (read and unread), a source shows its own rows the same way.
+   * @param groupBy - the grouping the clicked section was drawn under.
+   * @param key - the section's key in that grouping.
+   */
+  openGroup(groupBy: GroupBy, key: string): void
   setFilter(filter: Filter): void
   setQuery(query: string): void
 }

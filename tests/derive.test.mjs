@@ -29,6 +29,7 @@ if (esbuild === undefined) {
       '--log-level=warning',
     ])
     const {
+      countInViewOf,
       entriesOf,
       feedFolder,
       feedTitle,
@@ -68,6 +69,7 @@ if (esbuild === undefined) {
         query: '',
         searchIds: null,
         feedId: null,
+        folder: null,
         current: null,
         heldArrivals: none,
         uncategorized: 'Uncategorized',
@@ -104,6 +106,15 @@ if (esbuild === undefined) {
       'the starred filter shows only starred rows',
     )
     ok(ids(listOf(view({ feedId: 'feed-a' }))) === 'a1,a2', 'a selected source scopes the list')
+    ok(ids(listOf(view({ folder: 'Daily' }))) === 'a1,a2', 'a folder scope lists every feed under it')
+    ok(
+      ids(listOf(view({ folder: 'Uncategorized' }))) === 'b1,b2',
+      'a folderless source is selected by the label its section carries',
+    )
+    ok(
+      ids(listOf(view({ folder: 'Daily', filter: 'all', read: new Set(['a1', 'b1']) }))) === 'a1,a2',
+      'opening a folder under All keeps its read rows and still leaves other folders out',
+    )
     ok(
       ids(listOf(view({ query: '  TIDES  ', searchIds: { query: 'TIDES', ids: new Set(['a1', 'b1']) } }))) === 'a1,b1',
       'search trims, lowercases, and matches the row text',
@@ -259,6 +270,17 @@ if (esbuild === undefined) {
       'a search with no unread hit has no scope either')
     ok(scopeOf({ filter: 'unread', query: '', feedId: 'feed-a' }, 3, { results: 0, all: 5 }, words) === null,
       'and a selected source is marked from its own row')
+    ok(
+      scopeOf({ filter: 'all', query: '', feedId: null, folder: 'Daily' }, 3, { results: 0, all: 5 }, words) === null,
+      'a folder scope is marked from its own section, not the whole-library capsule',
+    )
+
+    const folderCount = countInViewOf({
+      items: items, read: new Set(['a1', 'b1']), starred: none,
+      filter: 'all', query: '', searchIds: null,
+      feedId: null, folder: 'Daily', feeds: feeds, uncategorized: 'Uncategorized', current: null,
+    })
+    ok(folderCount === 2, 'the view count uses the same folder scope as the rows', folderCount)
   } finally {
     rmSync(out, { recursive: true, force: true })
   }

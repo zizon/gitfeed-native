@@ -113,7 +113,7 @@ const GROUPS = {
     'articleHeight', 'setArticleHeight'],
   reading: ['mark', 'select', 'closeArticle', 'move', 'toggleRead', 'toggleStar', 'openCurrent', 'escape'],
   marks: ['markAll', 'markEverything', 'markGroup', 'markFeed', 'markFolder', 'undoMark'],
-  scope: ['selectFeed', 'setFilter', 'setQuery'],
+  scope: ['selectFeed', 'openGroup', 'setFilter', 'setQuery'],
   prefs: ['setGroupBy', 'setHideEmpty', 'setMarkOnScroll', 'setShowDigest', 'setInterestOrder',
     'setFolderOpen', 'setRailWidth', 'setRailHidden'],
   feeds: ['addFeed', 'importOpml', 'exportOpml', 'removeFeed', 'setFeedFolder', 'feedTitle', 'feedFolder'],

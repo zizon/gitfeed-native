@@ -63,15 +63,26 @@ function SectionHeader({ entry, groupBy, state, controller, t, pendingUnsub, onP
   const groupUnread = entry.group.items.filter(function (item) { return !state.read.has(item.id) }).length
   const feedId = groupBy === 'feed' ? entry.group.key : ''
   const confirming = feedId !== '' && pendingUnsub === feedId
+  const opened = groupBy === 'feed' ? state.feedId === entry.group.key : state.folder === entry.group.key
   // The Unsubscribe button this section header arms the confirm from keeps its
   // label, so the keyboard can go back to it once the confirm is put away.
   const unsubLabel = `${t('action.remove')}: ${entry.group.label}`
   const confirm = useConfirmRow(unsubLabel, confirming, function () { onPending(null) })
   return (
     <>
-      <span className="gf-group-name">
-        {confirming ? t('confirm.unsubscribe') : entry.group.label}
-      </span>
+      {confirming
+        ? <span className="gf-group-name">{t('confirm.unsubscribe')}</span>
+        : (
+          <button
+            type="button"
+            className={`gf-group-name gf-group-open${opened ? ' on' : ''}`}
+            title={t('action.openGroupHint')}
+            aria-label={t('action.openGroup', { name: entry.group.label })}
+            onClick={function () { controller.scope.openGroup(groupBy, entry.group.key) }}
+          >
+            {entry.group.label}
+          </button>
+        )}
       <div
         className="gf-group-actions"
         ref={confirm.rowRef}

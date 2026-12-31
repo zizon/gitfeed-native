@@ -578,6 +578,53 @@ if (esbuild === undefined || dom === null) {
     ok(container.querySelector('.gf-scroll') === null, 'the empty view has no list on screen', container.querySelector('.gf-scroll'))
     ok(empty.db.hold === false, 'so a list with no rows protects nothing', empty.db.hold)
     await act(async function () { root.unmount() })
+
+    // --- a section title opens the group it names ---
+    // The title is a button of its own; the header's actions (mark read and,
+    // for a source, move/unsubscribe) stay siblings, so a press on one never
+    // reads as a request to open the section.
+    const opened = []
+    const sectioned = fixture(2)
+    sectioned.controller.scope.openGroup = function (groupBy, key) { opened.push([groupBy, key]) }
+    const sectionBase = sectioned.state()
+    async function renderSection(patch) {
+      const env = {
+        db: sectioned.db,
+        controller: sectioned.controller,
+        state: function () { return Object.assign({}, sectionBase, { groupBy: patch.groupBy }) },
+      }
+      await mount(env)
+      return env
+    }
+
+    await renderSection({ groupBy: 'folder' })
+    const folderTitle = container.querySelector('.gf-group-open')
+    ok(folderTitle !== null && folderTitle.textContent === 'Uncategorized',
+      'a folder section draws its title as the group control', folderTitle && folderTitle.textContent)
+    await act(async function () { folderTitle.click() })
+    ok(
+      opened.length === 1 && opened[0][0] === 'folder' && opened[0][1] === 'Uncategorized',
+      'pressing it opens the folder by the key the section was grouped under',
+      opened,
+    )
+    const markRead = container.querySelector('.gf-group-actions .gf-group-read')
+    await act(async function () { markRead.click() })
+    ok(opened.length === 1, 'a press on Mark read does not also open the group', opened)
+    await act(async function () { root.unmount() })
+    container.replaceChildren()
+
+    await renderSection({ groupBy: 'feed' })
+    const feedTitle = container.querySelector('.gf-group-open')
+    ok(feedTitle !== null && feedTitle.textContent === 'f1',
+      'a source section draws its title as the group control too', feedTitle && feedTitle.textContent)
+    await act(async function () { feedTitle.click() })
+    ok(
+      opened.length === 2 && opened[1][0] === 'feed' && opened[1][1] === 'f1',
+      'pressing it opens that source under the same rule',
+      opened,
+    )
+    await act(async function () { root.unmount() })
+
     // --- the rail draws the reader's order, not the alphabet ---
     // The list and the rail share one order: the sources the reader reads come
     // first, then the rest by name. Rendering it is the acceptance test — a
@@ -651,10 +698,14 @@ if (esbuild === undefined || dom === null) {
       const failedRow = host.querySelector('.gf-feed.error')
       const failedText = failedRow === null ? null : failedRow.querySelector('.gf-feed-error').textContent
       const failedTitle = failedRow === null ? null : failedRow.querySelector('.gf-feed-main').getAttribute('title')
+      const folderOn = host.querySelector('.gf-folder.on .gf-folder-title')
+      const allOn = host.querySelector('.gf-feed.on .name')
       await act(async function () { railRoot.unmount() })
       return {
         names: names, fold: fold, imports: imports, dialog: dialog, steps: steps, waitsForFile: waitsForFile,
         failedText: failedText, failedTitle: failedTitle,
+        folderOn: folderOn === null ? null : folderOn.textContent,
+        allOn: allOn === null ? null : allOn.textContent,
       }
     }
 
@@ -701,6 +752,14 @@ if (esbuild === undefined || dom === null) {
       'and the row prints the failure reason under the feed name, where a hover is not needed to read it', failing.failedText)
     ok(failing.failedTitle === null,
       'the row carries no native title for the error, so the action tooltip below it is the only bubble', failing.failedTitle)
+
+    // A folder opened from its section title is the scope the rail shows: the
+    // folder row is marked, and All items steps aside.
+    const folderScope = await renderRail(railEnv({ folder: 'Daily' }))
+    ok(folderScope.folderOn === 'Daily', 'an open folder section highlights its folder in the rail', folderScope.folderOn)
+    ok(folderScope.allOn === null, 'and All items is not also drawn as the active scope', folderScope.allOn)
+    const allScope = await renderRail(railEnv({ folder: null }))
+    ok(allScope.allOn === t('feed.all'), 'with no scope All items is the active one', allScope.allOn)
 
     // --- Replace names what it would remove, and asks twice ---
     // The review's two facts: the hint counted the whole list instead of what

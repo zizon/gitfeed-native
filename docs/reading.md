@@ -62,7 +62,10 @@ not carry its own theme setting.
 - **List**: one line per item, grouped by folder or source on request. A
   section header sticks to the top while its section is in view and carries
   that section's actions — `Mark {n} read`, plus `Move` and `Unsubscribe` when
-  the section is a source. Rows are virtualized at fixed heights.
+  the section is a source. Its title is a control of its own: pressing it opens
+  that whole group under **All**, so a folder shows every feed under it, read
+  and unread, and a source shows all of its own rows. **All items** in the Feeds
+  list and `Esc` both leave that view. Rows are virtualized at fixed heights.
   A row that is marked read leaves the Unread list at once, whatever marked it.
   The rows scrolling reads are already above the window when they go, and the
   viewport is anchored to the row under its top edge, so the list does not move
@@ -140,8 +143,8 @@ not carry its own theme setting.
   does at once. Bulk marking is deliberately not on a key.
   Because `j`/`k` open the row, moving through a list is reading it: the row they
   land on is fetched, shown and marked read. A change of scope — filter, source,
-  search — closes the open piece, since it is no longer part of the list; a
-  refresh of the same scope keeps it.
+  folder section, search — closes the open piece, since it is no longer part of
+  the list; a refresh of the same scope keeps it.
 
 The source list's width, the collapsed source list, and open folders are
 remembered per browser; which article is open is not.
@@ -197,8 +200,9 @@ no spot to protect, so its arrivals land at once.
   block has not been measured yet is likewise not judged off screen: the
   estimate a first frame draws from is not a position.
 - **A filter is a new list.** Switching between Unread, All, and Starred (or
-  changing the search, the source, or the grouping) starts that list at its own
-  top instead of anchoring a row from the one being left. The new list can hold
+  changing the search, the source, the open folder section, or the grouping)
+  starts that list at its own top instead of anchoring a row from the one being
+  left. The new list can hold
   fewer rows than the old one — a filter change while reading empties it, a
   source change narrows it — and anchoring to a row the shorter list does not
   reach would land the band past its end, on the gap before the end screen, with

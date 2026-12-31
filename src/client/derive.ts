@@ -162,11 +162,17 @@ export interface ReaderView {
   items: readonly Item[]
   read: ReadonlySet<string>
   starred: ReadonlySet<string>
+  /** The sources, for the folder a selected source groups under. */
+  feeds: ReadonlyMap<string, Feed>
+  /** The label a folderless source groups under. */
+  uncategorized: string
   filter: Filter
   query: string
   /** Ids the Host matched for `query`; null until it answers. */
   searchIds: { query: string; ids: ReadonlySet<string> } | null
   feedId: string | null
+  /** The folder whose feeds the list is restricted to, or null for all. */
+  folder: string | null
   /**
    * The row the open article hangs off, or null. It is the one row a filter may
    * not take away: the block is drawn under it, and a piece must not lose the
@@ -197,6 +203,7 @@ export function listOf(view: ReaderView): Item[] {
     // article lives above it; a *filter* is not allowed to take the row the
     // article is drawn in out from under it, which is what `current` answers.
     if (view.feedId && item.feed !== view.feedId) return false
+    if (view.folder && feedFolder(view.feeds, item.feed, view.uncategorized) !== view.folder) return false
     if (query && !matchedText(view, item.id)) return false
     if (item.id === view.current) return true
     if (view.filter === 'unread' && view.read.has(item.id)) return false
@@ -393,7 +400,7 @@ export function markCountsOf(view: MarkView, visible: readonly Item[]): MarkCoun
  * @returns the scope, or null when the bar has nothing to offer.
  */
 export function scopeOf(
-  view: Pick<ClientState, 'filter' | 'query' | 'feedId'>,
+  view: Pick<ClientState, 'filter' | 'query' | 'feedId' | 'folder'>,
   count: number,
   counts: MarkCounts,
   t: Translate,
@@ -402,7 +409,7 @@ export function scopeOf(
   if (view.query.trim()) {
     return counts.results ? { kind: 'results', label: t('action.markResults'), n: counts.results } : null
   }
-  if (view.feedId) return null
+  if (view.feedId || view.folder) return null
   // The capsule marks the whole library, so under Starred — the one filter whose
   // view the library's unread rows are not all in — it has to say that instead
   // of reading as "mark these rows".
@@ -425,12 +432,16 @@ export function countInViewOf(view: {
   query: string
   searchIds: { query: string; ids: ReadonlySet<string> } | null
   feedId: string | null
+  folder: string | null
+  feeds: ReadonlyMap<string, Feed>
+  uncategorized: string
   current: string | null
 }): number {
   const query = view.query.trim()
   let n = 0
   for (const item of view.items) {
     if (view.feedId && item.feed !== view.feedId) continue
+    if (view.folder && feedFolder(view.feeds, item.feed, view.uncategorized) !== view.folder) continue
     if (query && !matchedText(view, item.id)) continue
     // The same rule the list draws by, so the header cannot claim the view holds
     // fewer rows than the list is showing.

@@ -31,7 +31,7 @@ export function FixedRows({ state, t, total, addOpen, onAll, onToggleAdd, onImpo
 }) {
   return (
     <>
-      <div className={`gf-feed${state.feedId ? '' : ' on'}`}>
+      <div className={`gf-feed${state.feedId || state.folder ? '' : ' on'}`}>
         <button type="button" className="gf-feed-main" onClick={onAll}>
           <span className="name">{t('feed.all')}</span>
         </button>
@@ -380,19 +380,20 @@ function FeedMain({ feed, reason, onPick }: {
   )
 }
 
-export function FolderBlock({ name, unread, open, feeds, counts, selected, rail }: {
+export function FolderBlock({ name, unread, open, feeds, counts, selected, currentFolder, rail }: {
   name: string
   unread: number
   open: boolean
   feeds: readonly Feed[]
   counts: Map<string, number>
   selected: string | null
+  currentFolder: string | null
   rail: RailRowPorts
 }) {
   const { t, controller } = rail
   return (
     <DisclosureRow
-      className="gf-folder"
+      className={`gf-folder${currentFolder === name ? ' on' : ''}`}
       icon={<IconFolder size={14} />}
       title={name}
       open={open}
