@@ -82,8 +82,8 @@ export interface PluginContext {
   effect(callback: () => (() => void) | void, label?: string): () => void
   inject<K extends keyof ServiceMap>(services: K[], callback: (ctx: PluginContext & Pick<ServiceMap, K>) => void): void
   /**
-   * The Host timer service (`ctx.timer`), forwarded by the Cordis context: the
-   * disposer it returns belongs to this plugin's fiber.
+   * The `ctx.timeout` helper on the injected `std:timer` service: the disposer
+   * it returns belongs to this plugin's fiber.
    */
   timeout(callback: () => void, delayMs: number): () => void
 }

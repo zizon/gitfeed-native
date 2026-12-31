@@ -80,9 +80,10 @@ committed, version 2; a version-1 file (the fetch-only format) is read as the
 Refresh job's state. **Refresh** in the reader still fetches everything.
 
 The cadence policy is the jobs'; the clock is the Harness's. The plugin
-declares `inject: ['timer']` and takes each job's wake-up from `ctx.timeout`
-(`@deepseek-ai/cordis-plugin-timer`, the mixin on the injected `timer` service,
-which is what `src/index.ts` calls) on the plugin's fiber:
+declares `inject: ['webServer', 'std:timer']` and takes each job's wake-up from
+`ctx.timeout` (the mixin on the injected `ctx.std.timer` service, which
+`@deepseek-ai/cordis-plugin-timer` provides and `src/index.ts` calls) on the
+plugin's fiber:
 when a deadline moves, the old timer is disposed and a new one is armed, and a
 reload or dispose cancels whatever is pending with the rest of the plugin. What
 the timer service does not provide — per-feed backoff, the activity gate, the
@@ -94,8 +95,8 @@ starting each feed and combines it with that feed's deadline. A stop ends the
 reads on the wire, starts no new ones, and reports "stopped before the run
 finished" instead of judging feeds a shutdown interrupted.
 
-`ctx.timer.interval` is not used: the Refresh job's next run is the earliest
-per-feed clock, not a period. `ctx.timer.debounce` is not used either: it lives
+`ctx.std.timer.interval` is not used: the Refresh job's next run is the earliest
+per-feed clock, not a period. `ctx.std.timer.debounce` is not used either: it lives
 in memory, would be lost on reload, and cannot express the burst cap. The
 debounce here is therefore a stored deadline (`nextAt`), evaluated by the same
 pass as everything else. `ctx.schedule` (`@deepseek-ai/dsh-schedule`) is

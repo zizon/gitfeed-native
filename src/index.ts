@@ -35,7 +35,7 @@ import { API_PREFIX, STREAM_PATH } from './shared/stream.js'
 
 export const name = 'gitfeed'
 /** The web server for the API, and the timer service the scheduler runs on. */
-export const inject = ['webServer', 'timer']
+export const inject = ['webServer', 'std:timer']
 
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]

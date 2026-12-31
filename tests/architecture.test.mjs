@@ -93,7 +93,7 @@ const removeControls = rail.match(/className="gf-rail-x"/g) || []
 ok(removeControls.length === 1, 'a feed row draws one unsubscribe control', removeControls.length)
 
 const entry = readFileSync(path.join(repoRoot, 'src', 'index.ts'), 'utf8')
-ok(/export const inject = \[[^\]]*'timer'[^\]]*\]/.test(entry), 'the plugin injects the timer service')
+ok(/export const inject = \[[^\]]*'std:timer'[^\]]*\]/.test(entry), 'the plugin injects the timer service')
 ok(/ctx\.timeout\(/.test(entry), 'the plugin arms each job through ctx.timeout')
 
 // One error-message helper for the whole package. Every half used to carry its

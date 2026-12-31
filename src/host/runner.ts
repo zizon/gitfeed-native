@@ -5,9 +5,10 @@
 // its own: registering a job arms its first wake-up, and every timer belongs to
 // the caller's fiber, so the plugin's lifetime is the runner's lifetime. Each job carries its own
 // wake-up: when its deadline changes the previous timer is disposed and a new
-// one is armed through `ctx.timer`, so the reader wakes exactly when a job is
-// due and sleeps otherwise. There is no heartbeat, no wake arithmetic shared
-// across jobs, and no timer the scheduler keeps for itself.
+// one is armed through `ctx.timeout` on the injected `std:timer` service, so
+// the reader wakes exactly when a job is due and sleeps otherwise. There is no
+// heartbeat, no wake arithmetic shared across jobs, and no timer the scheduler
+// keeps for itself.
 //
 // A pass stores what the job reports: `nextAt` (when to wake again) and
 // `intervalMin` (what the status line shows). A job that returns neither is
@@ -113,7 +114,7 @@ export interface JobRunner {
 
 /**
  * The timer surface the scheduler runs on. The Harness `TimerService` backs it
- * (`ctx.timer`, `@deepseek-ai/cordis-plugin-timer`): each job's wake-up is one
+ * (`ctx.std.timer`, `@deepseek-ai/cordis-plugin-timer`): each job's wake-up is one
  * timeout owned by the plugin's fiber, so a reload or dispose clears whatever
  * is pending with the rest of the plugin. Nothing here reimplements a clock.
  */

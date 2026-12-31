@@ -124,7 +124,7 @@ export function nodeTimers() {
  * A fake timer surface that doubles as the clock: `timers` is what the
  * scheduler arms, `advance` moves time and fires what is due, awaiting the pass
  * a deadline starts. This is the same surface the plugin receives from
- * `ctx.timer`, so the suites exercise the real scheduling path.
+ * `ctx.timeout` on `ctx.std.timer`, so the suites exercise the real scheduling path.
  */
 export function makeClock(startMs = Date.parse('2026-01-01T00:00:00Z')) {
   let now = startMs

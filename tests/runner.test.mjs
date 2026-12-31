@@ -1,5 +1,5 @@
 // Contract C1-C10 for the Host scheduler (docs/jobs.md), driven by a fake
-// clock whose timer surface is the same one the plugin gets from ctx.timer:
+// clock whose timer surface is the same one the plugin arms through ctx.timeout:
 // time advances, deadlines fire, and each pass arms the next one.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'

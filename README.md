@@ -135,12 +135,13 @@ Which row is open is not remembered between visits: the list starts closed.
 The package needs the Node range the Harness itself runs on —
 `^24.22.3 || >=26.13.1` — which is the one `engines` declares.
 
-The package declares `engines.dsh: ^0.4.0-alpha.1`; why that is the floor, and
+The package declares `engines.dsh: ^0.4.1-alpha.1`; why that is the floor, and
 what the Host still adapts to inside it, is in
 [engineering](docs/engineering.md#harness-compatibility). A Harness older than
-the floor keeps working with the previous lines — `3.13.7` is the last release
-for a 0.3.x Host and `3.13.4` for a 0.2.x Host: the plugin manager refuses this
-one there instead of loading a Client the Host cannot answer.
+the floor keeps working with the previous lines — `3.13.10` is the last release
+for a 0.4.0-alpha.1 Host, `3.13.7` for a 0.3.x Host and `3.13.4` for a 0.2.x
+Host: the plugin manager refuses this one there instead of loading a Client the
+Host cannot answer.
 
 Harness installs the bundle the same way it installs any external plugin:
 `plugin_manager` with a package spec, or **Plugins → Add source** in the Web UI.
@@ -253,11 +254,14 @@ Either way the data root is untouched.
 ### Harness compatibility
 
 The plugin runs inside the user's Harness, and the two move separately.
-`engines.dsh` is `^0.4.0-alpha.1`, for the reasons in
+`engines.dsh` is `^0.4.1-alpha.1`, for the reasons in
 [engineering](docs/engineering.md#harness-compatibility). Inside that floor the
 plugin asks what the running generation actually offers instead of assuming one
 release's shape:
 
+- **Timer service.** Harness 0.4.0-alpha.2 moved the timer from `timer` to
+  `std:timer` (`ctx.std.timer`). The plugin injects `std:timer` and arms each
+  job through `ctx.timeout`, the mixin on that service.
 - **Stream admission.** Before Harness 0.2.2, a route admitted its own request
   through Connection's `requestRejection`; from 0.2.2 the web server
   authenticates every route before dispatch and Connection no longer carries

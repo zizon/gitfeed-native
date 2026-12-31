@@ -27,9 +27,10 @@ apart), and by the item-model and `/state` suites where marked.
 
 ## Boundary
 
-**The clock is the Host's.** The plugin declares `inject: ['timer']` and passes
-`ctx.timer`'s `timeout` down as the `JobTimers` surface (`src/index.ts`).
-Every wake-up a job has is one timeout on the plugin's fiber.
+**The clock is the Host's.** The plugin declares
+`inject: ['webServer', 'std:timer']` and passes `ctx.timeout` down as the
+`JobTimers` surface (`src/index.ts`). Every wake-up a job has is one timeout on
+the plugin's fiber.
 
 **Each job is a timer chain, with a handle.** `runner.add(job)` returns a
 `JobHandle`: the handle owns the verbs for that job (`runNow`, `nudge`), so no
@@ -77,10 +78,11 @@ are the read and the teardown.
 | `status()` | `/state`, the agent tool | the job list the UI renders |
 | `dispose()` | the plugin's teardown effect | stops the run in flight — no new feed starts, the reads in flight are cut — and makes a pending pass inert |
 
-Start/stop are missing on purpose: the timers are created through `ctx.timer`
-from the plugin's own context, so they belong to its fiber and disappear with
-it. `tick` is missing too — a fake timer in the suites advances time and awaits
-the pass a deadline started, which is the same path production takes.
+Start/stop are missing on purpose: the timers are created through `ctx.timeout`
+(the mixin on `ctx.std.timer`) from the plugin's own context, so they belong to
+its fiber and disappear with it. `tick` is missing too — a fake timer in the
+suites advances time and awaits the pass a deadline started, which is the same
+path production takes.
 
 **Deadlines are data.** `.local/schedule.json` holds, per job: `nextAt`,
 `intervalMin` (for the status line), `last` (what happened), and the job's own
@@ -97,10 +99,10 @@ numbers.
 
 | primitive | here | why not more |
 |---|---|---|
-| `ctx.timer.timeout` | **the schedule**: one per job, disposed and re-armed as the deadline moves | — |
-| `ctx.timer.interval` | not used | the fetch job's next run is the earliest per-feed clock, not a period; a fixed interval cannot express it |
-| `ctx.timer.debounce` | not used | it is in-memory and dies on reload, and the burst cap ("never later than N from the start of the burst") is not expressible with it; the deadline is persisted instead |
-| `ctx.timer.throttle` | not used | a burst cap is a deadline, not a rate limit |
+| `ctx.std.timer.timeout` | **the schedule**: one per job, disposed and re-armed as the deadline moves | — |
+| `ctx.std.timer.interval` | not used | the fetch job's next run is the earliest per-feed clock, not a period; a fixed interval cannot express it |
+| `ctx.std.timer.debounce` | not used | it is in-memory and dies on reload, and the burst cap ("never later than N from the start of the burst") is not expressible with it; the deadline is persisted instead |
+| `ctx.std.timer.throttle` | not used | a burst cap is a deadline, not a rate limit |
 | `ctx.schedule` | not used | durable Cron, but each occurrence is an Agent turn |
 
 ## Anatomy
@@ -108,7 +110,7 @@ numbers.
 ```
 arm(job)                     disarm previous, derive delay from nextAt
   ├ paused (reader away)     hold no timer; `touch` arms it again
-  └ otherwise                ctx.timer.timeout(fire, delay)        ← the wake-up
+  └ otherwise                ctx.timeout(fire, delay)             ← the wake-up
 
 fire(job)   one pass in the job's chain, then arm(job) again
   guard: stopped / already running or queued   ► skip
@@ -162,7 +164,7 @@ its deadline; that is the only churn, and it is bounded by the mark rate.
   documented exception: an HTTP abort deadline, shared with the CLI, not a
   schedule);
 - `JobTimers` grows beyond its single `timeout` method;
-- the plugin stops injecting `timer` or stops taking wake-ups from
+- the plugin stops injecting `std:timer` or stops taking wake-ups from
   `ctx.timeout`.
 
 `tests/plugin-timer.test.mjs` mounts the real plugin in a real Cordis context

@@ -1,6 +1,6 @@
 // The timer runtime, checked against the real Cordis: every job's wake-up is
-// a ctx.timer timeout on the plugin's fiber, so disposal and reload cancel
-// whatever is pending and nothing beats on a fixed clock.
+// a ctx.timeout on the injected std:timer service, on the plugin's fiber, so
+// disposal and reload cancel whatever is pending and nothing beats on a fixed clock.
 //
 // The published Cordis runtime and timer plugin are devDependencies, so this
 // runs in CI; a DSH checkout's vendor copies are the fallback.
@@ -26,7 +26,7 @@ const settle = () => new Promise((resolve) => { setTimeout(resolve, 100) })
 const logger = { info() {}, warn() {}, error() {} }
 
 const root = new Context()
-await root.plugin(Timer)
+await root.use(Timer)
 
 class WebServer extends Service {
   constructor(ctx) {
@@ -41,18 +41,18 @@ class WebServer extends Service {
     return () => { this.routes = this.routes.filter((entry) => entry !== route) }
   }
 }
-await root.plugin(WebServer)
+await root.use(WebServer)
 
 const repo = mkdtempSync(path.join(tmpdir(), 'gitfeed-timer-'))
 writeFileSync(path.join(repo, 'feeds.json'), '{ "feeds": [] }\n')
 writeFileSync(path.join(repo, 'config.json'), '{}\n')
 const plugin = await import('../lib/index.js')
 
-ok(Array.isArray(plugin.inject) && plugin.inject.includes('timer'), 'the plugin declares the timer service', plugin.inject)
+ok(Array.isArray(plugin.inject) && plugin.inject.includes('std:timer'), 'the plugin declares the timer service', plugin.inject)
 
 // ---------- the plugin: one wake-up per job, on its own fiber ----------
 const before = pendingTimeouts()
-const first = root.plugin(plugin, { repo, allowGit: false, refreshMinutes: 1, syncMinutes: 0, tool: false })
+const first = root.use(plugin, { repo, allowGit: false, refreshMinutes: 1, syncMinutes: 0, tool: false })
 await first
 await settle()
 const mounted = pendingTimeouts()
@@ -64,9 +64,9 @@ const { createJobRunner } = await import('../lib/host/runner.js')
 const schedRepo = mkdtempSync(path.join(tmpdir(), 'gitfeed-timer-sched-'))
 let passes = 0
 let runs = 0
-const ticking = root.plugin({
+const ticking = root.use({
   name: 'scheduler-probe',
-  inject: ['timer'],
+  inject: ['std:timer'],
   apply(ctx) {
     ctx.effect(() => {
       const scheduler = createJobRunner({
@@ -113,7 +113,7 @@ ok(passes === passesBefore && runs === runsBefore, 'disposing the fiber stops th
 await first.dispose()
 ok(pendingTimeouts() === before, 'disposing the plugin clears its wake-ups', { before, after: pendingTimeouts() })
 
-const second = root.plugin(plugin, { repo, allowGit: false, refreshMinutes: 1, syncMinutes: 0, tool: false })
+const second = root.use(plugin, { repo, allowGit: false, refreshMinutes: 1, syncMinutes: 0, tool: false })
 await second
 await settle()
 ok(pendingTimeouts() === mounted, 'a reload arms the same deadlines, not two sets')
